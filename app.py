@@ -20,7 +20,7 @@ with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
         "Вставте GEMINI_API_KEY (AQ...):",
-        value="",
+        value=st.secrets.get("GEMINI_API_KEY", ""),,
         type="password",
         placeholder="AQ.Ab8..."
     ).strip()
