@@ -32,7 +32,7 @@ with st.sidebar:
     model_name = st.selectbox(
         "Оберіть модель:",
         ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro"],
-        ],
+    
         index=0
     )
     temperature = st.slider(
