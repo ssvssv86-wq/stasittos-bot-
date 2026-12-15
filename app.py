@@ -11,6 +11,9 @@ st.set_page_config(
     layout="wide"
 )
 
+BASE_HOST = "generativelanguage" + ".googleapis.com"
+BASE_URL = f"https://{BASE_HOST}/v1beta/models"
+
 class BotResponse(BaseModel):
     summary: str = Field(description="Коротке резюме відповіді (1-2 речення)")
     detailed_answer: str = Field(description="Детальна, розгорнута відповідь на запит")
@@ -24,7 +27,7 @@ def get_available_models(key):
         return fallback_list
     try:
         r = requests.get(
-            "https://googleapis.com",
+            BASE_URL,
             headers={"x-goog-api-key": key},
             timeout=10
         )
@@ -149,7 +152,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             success = False
             last_error = ""
             for current_model in models_queue[:5]:
-                url = f"https://googleapis.com{current_model}:generateContent"
+                url = f"{BASE_URL}/{current_model}:generateContent"
                 try:
                     res = requests.post(url, headers=headers, json=payload, timeout=45)
                     if res.status_code == 200:
