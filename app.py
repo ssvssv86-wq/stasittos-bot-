@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import requests
 import streamlit as st
 from pydantic import BaseModel, Field
@@ -16,6 +17,32 @@ class BotResponse(BaseModel):
     key_terms: list[str] = Field(description="Список ключових термінів або тез")
     confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
+@st.cache_data(ttl=3600)
+def get_available_models(key):
+    fallback_list = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    if not key:
+        return fallback_list
+    try:
+        r = requests.get(
+            "https://googleapis.com",
+            headers={"x-goog-api-key": key},
+            timeout=10
+        )
+        if r.status_code == 200:
+            models = [
+                m["name"].replace("models/", "")
+                for m in r.json().get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+                and "gemini" in m["name"]
+                and "embedding" not in m["name"]
+            ]
+            # Сортуємо так, щоб найшвидші flash-моделі були першими
+            models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
+            return models if models else fallback_list
+    except Exception:
+        pass
+    return fallback_list
+
 with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
@@ -27,9 +54,10 @@ with st.sidebar:
 
     st.divider()
     st.header("⚙️ Налаштування")
+    available_models = get_available_models(api_key)
     model_name = st.selectbox(
-        "Оберіть модель:",
-        ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro"],
+        "Основна модель (при збої підстрахує інша):",
+        available_models,
         index=0
     )
     temperature = st.slider(
@@ -57,7 +85,7 @@ with st.sidebar:
 st.title("🤖 Gemini JSON Асистент")
 
 if not api_key:
-    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш новий ключ (**AQ...**), щоб почати чат.")
+    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
     st.stop()
 
 if "messages" not in st.session_state:
@@ -74,7 +102,7 @@ for msg in st.session_state.messages:
                 st.info(f"**Резюме:** {data['summary']}")
                 st.markdown(data["detailed_answer"])
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
-                st.caption(f"Впевненість моделі: {data['confidence_score']}/10")
+                st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
             with tab2:
                 st.json(msg["parsed"])
 
@@ -90,55 +118,69 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
         text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
         contents.append({"role": role, "parts": [{"text": text}]})
 
+    # Формуємо чергу моделей: спочатку обрана, потім усі інші доступні як резерв
+    models_queue = [model_name] + [m for m in available_models if m != model_name]
+
     with st.chat_message("assistant"):
         with st.spinner("Генерую відповідь..."):
-            try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-                headers = {
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": api_key
-                }
-                payload = {
-                    "contents": contents,
-                    "systemInstruction": {
-                        "parts": [{"text": "Ти корисний ШІ-асистент. Завжди відповідай українською мовою у заданому JSON-форматі."}]
-                    },
-                    "generationConfig": {
-                        "temperature": temperature,
-                        "responseMimeType": "application/json",
-                        "responseSchema": {
-                            "type": "OBJECT",
-                            "properties": {
-                                "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
-                                "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
-                                "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-                                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
-                            },
-                            "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
-                        }
+            headers = {
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key
+            }
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+                    "parts": [{"text": "Ти корисний ШІ-асистент. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                },
+                "generationConfig": {
+                    "temperature": temperature,
+                    "responseMimeType": "application/json",
+                    "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+                        },
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
                     }
                 }
-                
-                res = requests.post(url, headers=headers, json=payload, timeout=30)
-                if res.status_code != 200:
-                    st.error(f"Помилка API ({res.status_code}): {res.text}")
-                else:
-                    result_json = res.json()
-                    raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
-                    parsed_data = json.loads(raw_text)
-                    
-                    tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-                    with tab1:
-                        st.info(f"**Резюме:** {parsed_data['summary']}")
-                        st.markdown(parsed_data["detailed_answer"])
-                        st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
-                        st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10")
-                    with tab2:
-                        st.json(parsed_data)
+            }
 
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "parsed": parsed_data
-                    })
-            except Exception as e:
-                st.error(f"Помилка при зверненні до Gemini: {e}")
+            success = False
+            last_error = ""
+            for current_model in models_queue[:5]:  # Перевіряємо до 5 моделей по черзі
+                url = f"https://googleapis.com{current_model}:generateContent"
+                try:
+                    res = requests.post(url, headers=headers, json=payload, timeout=45)
+                    if res.status_code == 200:
+                        result_json = res.json()
+                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed_data = json.loads(raw_text)
+                        
+                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                        with tab1:
+                            st.info(f"**Резюме:** {parsed_data['summary']}")
+                            st.markdown(parsed_data["detailed_answer"])
+                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                        with tab2:
+                            st.json(parsed_data)
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "parsed": parsed_data,
+                            "used_model": current_model
+                        })
+                        success = True
+                        break
+                    else:
+                        last_error = f"{current_model}: {res.status_code}"
+                        continue
+                except Exception as e:
+                    last_error = f"{current_model}: {e}"
+                    continue
+
+            if not success:
+                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
