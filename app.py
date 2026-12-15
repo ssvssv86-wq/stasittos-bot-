@@ -36,7 +36,6 @@ def get_available_models(key):
                 and "gemini" in m["name"]
                 and "embedding" not in m["name"]
             ]
-            # Сортуємо так, щоб найшвидші flash-моделі були першими
             models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
             return models if models else fallback_list
     except Exception:
@@ -118,7 +117,6 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
         text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
         contents.append({"role": role, "parts": [{"text": text}]})
 
-    # Формуємо чергу моделей: спочатку обрана, потім усі інші доступні як резерв
     models_queue = [model_name] + [m for m in available_models if m != model_name]
 
     with st.chat_message("assistant"):
@@ -150,7 +148,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             success = False
             last_error = ""
-            for current_model in models_queue[:5]:  # Перевіряємо до 5 моделей по черзі
+            for current_model in models_queue[:5]:
                 url = f"https://googleapis.com{current_model}:generateContent"
                 try:
                     res = requests.post(url, headers=headers, json=payload, timeout=45)
