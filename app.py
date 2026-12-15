@@ -1,70 +1,118 @@
+import os
 import json
-import requests
+import streamlit as st
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
 
-# Адреса вашого запущеного FastAPI сервера
-API_URL = "http://127.0.0"
+st.set_page_config(
+    page_title="Gemini JSON Бот",
+    page_icon="🤖",
+    layout="wide"
+)
 
-# Опціонально: якщо ви запускаєте FastAPI без системного ключа, вкажіть його тут
-HEADERS = {
-    "Content-Type": "application/json",
-    # "X-API-Key": "ВАШ_КЛЮЧ_ЯКЩО_НЕМАЄ_В_ОТОЧЕННІ" 
-}
+class BotResponse(BaseModel):
+    summary: str = Field(description="Коротке резюме відповіді (1-2 речення)")
+    detailed_answer: str = Field(description="Детальна, розгорнута відповідь на запит")
+    key_terms: list[str] = Field(description="Список ключових термінів або тез")
+    confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
-# Локальна історія повідомлень для збереження контексту (пам'яті) розмови
-chat_history = []
+api_key = st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")
 
-print("🚀 Клієнт підключено до FastAPI мікросервісу.")
-print("💡 Бот пам'ятає контекст. Введіть 'exit' для виходу.\n")
+if not api_key:
+    st.error("⚠️ API-ключ не знайдено! Додайте GEMINI_API_KEY у налаштуваннях Streamlit (Settings -> Secrets).")
+    st.stop()
 
-while True:
-    try:
-        user_input = input("Користувач 👤: ").strip()
-        if not user_input:
-            continue
-            
-        if user_input.lower() in ['exit', 'quit', 'вихід']:
-            print("Бувай! 👋")
-            break
-            
-        # 1. Додаємо нове повідомлення користувача в локальну історію
-        chat_history.append({"role": "user", "content": user_input})
-        
-        print("Надсилаю запит на FastAPI бекенд... ⏳")
-        
-        # 2. Формуємо payload для REST API
-        payload = {
-            "model": "gemini-2.5-flash",
-            "temperature": 0.2,
-            "messages": chat_history
-        }
-        
-        # 3. Робимо HTTP POST запит до нашого мікросервісу
-        response = requests.post(API_URL, json=payload, headers=HEADERS)
-        
-        # Перевіряємо, чи успішний статус відповіді від сервера (200 OK)
-        if response.status_code == 200:
-            # Отримуємо чистий розпарсений JSON
-            bot_data = response.json()
-            
-            # Виводимо дані в консоль
-            print("\n🤖 Відповідь від API (Структурований JSON):")
-            print(f"💡 Суть: {bot_data['summary']}")
-            print(f"📝 Детально: {bot_data['detailed_answer']}")
-            print(f"🏷️ Терміни: {', '.join(bot_data['technical_terms'])}")
-            print(f"🎯 Впевненість: {bot_data['confidence_score']}")
-            
-            # 4. Додаємо відповідь бота (як dict/json) в історію, щоб зберігся контекст
-            chat_history.append({"role": "model", "content": bot_data})
-            
+client = genai.Client(api_key=api_key)
+
+with st.sidebar:
+    st.header("⚙️ Налаштування")
+    model_name = st.selectbox(
+        "Оберіть модель:",
+        ["gemini-2.5-flash", "gemini-2.5-pro"],
+        index=0
+    )
+    temperature = st.slider(
+        "Температура (креативність):",
+        min_value=0.0, max_value=1.0, value=0.3, step=0.1
+    )
+    memory_limit = st.slider(
+        "Пам'ять (останніх повідомлень):",
+        min_value=2, max_value=20, value=10, step=2
+    )
+    
+    st.divider()
+    if st.button("🗑️ Очистити історію"):
+        st.session_state.messages = []
+        st.rerun()
+
+    if "messages" in st.session_state and st.session_state.messages:
+        st.download_button(
+            label="📥 Скачати історію (JSON)",
+            data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
+            file_name="chat_history.json",
+            mime="application/json"
+        )
+
+st.title("🤖 Gemini JSON Асистент")
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        if msg["role"] == "user":
+            st.markdown(msg["content"])
         else:
-            print(f"\n❌ Помилка сервера (Код {response.status_code}): {response.text}")
-            # Видаляємо останній запит користувача, оскільки бот на нього не відповів
-            chat_history.pop()
-            
-        print("-" * 50 + "\n")
-        
-    except requests.exceptions.ConnectionError:
-        print("\n❌ Помилка з'єднання: Переконайтеся, що ваш FastAPI сервер запущений (uvicorn main:app --reload)\n")
-    except KeyboardInterrupt:
-        print("\nВихід... 👋")
-        break
+            tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+            with tab1:
+                data = msg["parsed"]
+                st.info(f"**Резюме:** {data['summary']}")
+                st.markdown(data["detailed_answer"])
+                st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
+                st.caption(f"Впевненість моделі: {data['confidence_score']}/10")
+            with tab2:
+                st.json(msg["parsed"])
+
+if prompt := st.chat_input("Напишіть ваше запитання..."):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    recent_msgs = st.session_state.messages[-memory_limit:]
+    contents = []
+    for m in recent_msgs:
+        role = "user" if m["role"] == "user" else "model"
+        text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
+        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
+
+    with st.chat_message("assistant"):
+        with st.spinner("Генерую відповідь..."):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        temperature=temperature,
+                        response_mime_type="application/json",
+                        response_schema=BotResponse,
+                        system_instruction="Ти корисний ШІ-асистент. Завжди відповідай українською мовою у заданому JSON-форматі."
+                    )
+                )
+                parsed_data = json.loads(response.text)
+                
+                tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                with tab1:
+                    st.info(f"**Резюме:** {parsed_data['summary']}")
+                    st.markdown(parsed_data["detailed_answer"])
+                    st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                    st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10")
+                with tab2:
+                    st.json(parsed_data)
+
+                st.session_state.messages.append({
+                    "role": "assistant",
+                    "parsed": parsed_data
+                })
+            except Exception as e:
+                st.error(f"Помилка при зверненні до Gemini: {e}")
