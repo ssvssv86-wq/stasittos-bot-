@@ -17,15 +17,17 @@ class BotResponse(BaseModel):
     key_terms: list[str] = Field(description="Список ключових термінів або тез")
     confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
-api_key = st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")
-
-if not api_key:
-    st.error("⚠️ API-ключ не знайдено! Додайте GEMINI_API_KEY у налаштуваннях Streamlit (Settings -> Secrets).")
-    st.stop()
-
-client = genai.Client(api_key=api_key)
-
 with st.sidebar:
+    st.header("🔑 Доступ")
+    saved_key = st.secrets.get("GEMINI_API_KEY", "")
+    api_key = st.text_input(
+        "Вставте GEMINI_API_KEY:",
+        value=saved_key,
+        type="password",
+        placeholder="AIzaSy..."
+    ).strip()
+
+    st.divider()
     st.header("⚙️ Налаштування")
     model_name = st.selectbox(
         "Оберіть модель:",
@@ -55,6 +57,12 @@ with st.sidebar:
         )
 
 st.title("🤖 Gemini JSON Асистент")
+
+if not api_key:
+    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш **GEMINI_API_KEY**, щоб почати чат.")
+    st.stop()
+
+client = genai.Client(api_key=api_key)
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
