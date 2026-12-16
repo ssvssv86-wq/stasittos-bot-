@@ -105,10 +105,10 @@ class BotResponse(BaseModel):
 @st.cache_data(ttl=3600)
 def get_available_models(key):
     fallback_list = [
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        "gemini-2.0-flash-lite"
+        "gemini-2.0-flash"
     ]
     if not key:
         return fallback_list
@@ -124,7 +124,7 @@ def get_available_models(key):
                 and not any(bad in m["name"].lower() for bad in excluded)
             ]
             models.sort(key=lambda x: (
-                0 if "3.5-flash" in x and "lite" not in x else
+                0 if "3.1-flash-lite" in x else
                 1 if "2.5-flash" in x and "lite" not in x else
                 2 if "2.5-flash-lite" in x else
                 3 if "2.0-flash" in x else 4,
@@ -135,8 +135,7 @@ def get_available_models(key):
         pass
     return fallback_list
 
-
-with st.sidebar:
+    with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
         "Вставте GEMINI_API_KEY (AQ...):",
@@ -148,9 +147,15 @@ with st.sidebar:
     st.divider()
     st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
-    model_name = st.selectbox("Основна модель (при збої підстрахує інша):", available_models, index=0)
+    model_name = st.selectbox("Основна модель:", available_models, index=0)
+    auto_tts = st.toggle("🔊 Автоматично озвучувати відповідь", value=True)
+    default_voice = st.selectbox(
+        "Голос за замовчуванням:",
+        ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
+        format_func=lambda v: "Остап (чоловічий)" if "Ostap" in v else "Поліна (жіночий)"
+    )
     temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
-    memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
+    memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
 
     st.divider()
     if st.button("🔄 Оновити список моделей"):
@@ -232,12 +237,14 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
             "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
         }
-        payload = {
-            "contents": contents,
-            "systemInstruction": {
-                "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
-            },
-            "generationConfig": {
+
+        success = False
+        last_error = ""
+        for current_model in models_queue[:4]:
+            status_box.info(f"⚡ Запитую `{current_model}`...")
+            url = f"{BASE_URL}/{current_model}:generateContent"
+
+            gen_config = {
                 "temperature": temperature,
                 "responseMimeType": "application/json",
                 "responseSchema": {
@@ -246,13 +253,17 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
                 }
             }
-        }
+            if "2.5" in current_model or "3." in current_model:
+                gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
-        success = False
-        last_error = ""
-        for current_model in models_queue[:4]:
-            status_box.info(f"⚡ Запитую `{current_model}`...")
-            url = f"{BASE_URL}/{current_model}:generateContent"
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Відповідай лаконічно і по суті українською мовою у заданому JSON-форматі."}]
+                },
+                "generationConfig": gen_config
+            }
+
             try:
                 res = requests.post(url, headers=headers, json=payload, timeout=12)
                 if res.status_code == 200:
@@ -267,6 +278,14 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                         st.markdown(parsed_data["detailed_answer"])
                         st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                         st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+
+                        if auto_tts:
+                            try:
+                                audio_data = get_audio(parsed_data["detailed_answer"], default_voice)
+                                st.audio(audio_data, format="audio/mp3", autoplay=True)
+                            except Exception:
+                                pass
+
                         col1, col2 = st.columns(2)
                         if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
                             st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
@@ -285,12 +304,11 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                 else:
                     last_error = f"{current_model}: {res.status_code}"
                     continue
-            except Exception as e:
+            except Exception:
                 last_error = f"{current_model}: таймаут або збій"
                 continue
 
         if not success:
             status_box.empty()
             st.error(f"Усі швидкі моделі зараз зайняті. Остання помилка: {last_error}")
-
 
