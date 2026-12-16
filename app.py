@@ -103,28 +103,9 @@ class BotResponse(BaseModel):
     key_terms: list[str] = Field(description="Список ключових термінів або тез")
     confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
-@st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    if not key:
-        return fallback_list
-    try:
-        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=10)
-        if r.status_code == 200:
-            models = [
-                m["name"].replace("models/", "")
-                for m in r.json().get("models", [])
-                if "generateContent" in m.get("supportedGenerationMethods", [])
-                and "gemini" in m["name"]
-                and "embedding" not in m["name"]
-            ]
-            models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
-            return models if models else fallback_list
-    except Exception:
-        pass
-    return fallback_list
-
-with st.sidebar:
+    return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
         "Вставте GEMINI_API_KEY (AQ...):",
@@ -178,7 +159,6 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
-# Відображаємо пухнастого кота, який говорить, у верхній частині екрана
 cat_placeholder = st.empty()
 with cat_placeholder.container():
     render_talking_cat(st.session_state.current_audio)
@@ -249,7 +229,7 @@ if prompt := st.chat_input("Напишіть ваше запитання кот�
 
             success = False
             last_error = ""
-            for current_model in models_queue[:5]:
+            for current_model in models_queue:
                 url = f"{BASE_URL}/{current_model}:generateContent"
                 try:
                     res = requests.post(url, headers=headers, json=payload, timeout=45)
@@ -258,7 +238,6 @@ if prompt := st.chat_input("Напишіть ваше запитання кот�
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
 
-                        # Автоматична озвучка відповіді
                         if voice_choice != "Вимкнено":
                             selected_voice = "uk-UA-OstapNeural" if "Остап" in voice_choice else "uk-UA-PolinaNeural"
                             st.session_state.current_audio = get_audio(parsed_data["detailed_answer"], selected_voice)
@@ -281,4 +260,4 @@ if prompt := st.chat_input("Напишіть ваше запитання кот�
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
-    
+                    
