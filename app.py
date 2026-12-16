@@ -93,7 +93,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-BASE_HOST = "https://googleapis.com"
+BASE_HOST = "generativelanguage" + ".googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
 class BotResponse(BaseModel):
@@ -237,3 +237,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "responseMimeType": "application/json",
                     "responseSchema": {
 
+    
