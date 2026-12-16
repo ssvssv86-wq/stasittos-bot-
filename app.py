@@ -97,9 +97,8 @@ BASE_HOST = "generativelanguage" + ".googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
 SYSTEM_PROMPT = """
-Ти — саркастичний та неформальний співрозмовник. 
-Відповідай коротко, з гумором, використовуй сленг та розмовні вирази. 
-Уникай офіційного та роботоподібного стилю.
+Ти — неформальний співрозмовник. Спілкуйся максимально просто, зухвало та використовуй молодіжний сленг.
+Відповідай коротко, з гумором, уникай офіційного та роботоподібного стилю.
 """
 
 class BotResponse(BaseModel):
@@ -111,8 +110,8 @@ class BotResponse(BaseModel):
 @st.cache_data(ttl=3600)
 def get_available_models(key):
     fallback_list = [
-        "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-2.0-flash"
     ]
@@ -130,8 +129,8 @@ def get_available_models(key):
                 and not any(bad in m["name"].lower() for bad in excluded)
             ]
             models.sort(key=lambda x: (
-                0 if "3.1-flash-lite" in x else
-                1 if "2.5-flash" in x and "lite" not in x else
+                0 if "2.5-flash" in x and "lite" not in x else
+                1 if "3.1-flash-lite" in x else
                 2 if "2.5-flash-lite" in x else
                 3 if "2.0-flash" in x else 4,
                 x
@@ -161,7 +160,7 @@ with st.sidebar:
         ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
         format_func=lambda v: "Остап (чоловічий)" if "Ostap" in v else "Поліна (жіночий)"
     )
-    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.5, step=0.05)
+    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.65, step=0.05)
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
 
     st.divider()
