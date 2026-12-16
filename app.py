@@ -227,6 +227,12 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
     with st.chat_message("assistant"):
         with st.spinner("Генерую відповідь..."):
             headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+            schema_props = {
+                "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+            }
             payload = {
                 "contents": contents,
                 "systemInstruction": {
@@ -236,5 +242,52 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "temperature": temperature,
                     "responseMimeType": "application/json",
                     "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": schema_props,
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
+                    }
+                }
+            }
 
-    
+            success = False
+            last_error = ""
+            for current_model in models_queue[:8]:
+                url = f"{BASE_URL}/{current_model}:generateContent"
+                try:
+                    res = requests.post(url, headers=headers, json=payload, timeout=45)
+                    if res.status_code == 200:
+                        result_json = res.json()
+                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed_data = json.loads(raw_text)
+
+                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                        with tab1:
+                            st.info(f"**Резюме:** {parsed_data['summary']}")
+                            st.markdown(parsed_data["detailed_answer"])
+                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            col1, col2 = st.columns(2)
+                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                        with tab2:
+                            st.json(parsed_data)
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "parsed": parsed_data,
+                            "used_model": current_model
+                        })
+                        success = True
+                        break
+                    else:
+                        last_error = f"{current_model}: {res.status_code}"
+                        continue
+                except Exception as e:
+                    last_error = f"{current_model}: {e}"
+                    continue
+
+            if not success:
+                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
+
