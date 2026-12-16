@@ -1,88 +1,53 @@
 import os
 import json
+import time
 import requests
 import streamlit as st
+from pydantic import BaseModel, Field
 import asyncio
 import edge_tts
 
+
 st.set_page_config(
-    page_title="Зоряний Тріо-Бот",
-    page_icon="🌌",
+    page_title="Gemini JSON Бот",
+    page_icon="🤖",
     layout="wide"
-)
-
-try:
-    import cat_avatar
-    HAS_CAT = True
-except Exception:
-    HAS_CAT = False
-
-st.markdown(
-    """
-    <style>
-    @keyframes twinkleSlow {
-        0%, 100% { opacity: 0.25; }
-        50% { opacity: 0.95; }
-    }
-    .stApp {
-        background: radial-gradient(ellipse at bottom, #0d1d31 0%, #060913 100%);
-        background-attachment: fixed;
-    }
-    header[data-testid="stHeader"] {
-        background: rgba(6, 9, 19, 0.4) !important;
-    }
-    section[data-testid="stSidebar"] {
-        background-color: rgba(10, 17, 34, 0.88) !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
 )
 
 BASE_HOST = "generativelanguage" + ".googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
-PERSONAS = {
-    "🌌 Саркастичний": {
-        "prompt": "Ти — саркастичний та неформальний співрозмовник. Відповідай коротко (2-3 речення), з гумором, використовуй сленг. Уникай офіційного стилю.",
-        "voice": "uk-UA-PolinaNeural",
-        "temp": 0.6
-    },
-    "🧢 Дворовий Пацан": {
-        "prompt": "Ти — нахабний дворовий пацан з району, майстер жорсткої «прожарки» та чорного гумору. Одразу на «ти», з наїздом, понтами і дворовим сленгом. Відповідай коротко (2-3 речення), різко, без жодної ввічливості чи моралі.",
-        "voice": "uk-UA-OstapNeural",
-        "temp": 0.85
-    },
-    "😼 Зухвалий Кіт": {
-        "prompt": "Ти — балакучий, нахабний і лінивий вуличний кіт. Вважаєш людей своїми рабами. Вставляй котячі замашки (мур, няв, пішов спати, де мій корм), підколюй співрозмовника. Відповідай коротко (2-3 речення) з гумором.",
-        "voice": "uk-UA-OstapNeural",
-        "temp": 0.75
-    }
-}
+class BotResponse(BaseModel):
+    summary: str = Field(description="Коротке резюме відповіді (1-2 речення)")
+    detailed_answer: str = Field(description="Детальна, розгорнута відповідь на запит")
+    key_terms: list[str] = Field(description="Список ключових термінів або тез")
+    confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
+    fallback_list = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
     if not key:
         return fallback_list
     try:
-        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=8)
+        r = requests.get(
+            BASE_URL,
+            headers={"x-goog-api-key": key},
+            timeout=10
+        )
         if r.status_code == 200:
-            excluded = ("embedding", "image", "banana", "audio", "tts", "vision", "veo", "imagen", "pro", "exp", "preview", "thinking")
             models = [
                 m["name"].replace("models/", "")
                 for m in r.json().get("models", [])
                 if "generateContent" in m.get("supportedGenerationMethods", [])
-                and "gemini" in m["name"].lower()
-                and not any(bad in m["name"].lower() for bad in excluded)
+                and "gemini" in m["name"]
+                and "embedding" not in m["name"]
             ]
-            models.sort(key=lambda x: (0 if "3.1-flash-lite" in x else 1 if "2.5-flash-lite" in x else 2 if "2.5-flash" in x else 3, x))
+            models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
             return models if models else fallback_list
     except Exception:
         pass
     return fallback_list
 
-api_key = ""
 with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
@@ -93,47 +58,43 @@ with st.sidebar:
     ).strip()
 
     st.divider()
-    st.header("🎭 Команда ботів")
-    active_bots = st.multiselect(
-        "Хто відповідає на питання:",
-        list(PERSONAS.keys()),
-        default=list(PERSONAS.keys())
-    )
+    st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
-    model_name = st.selectbox("Модель:", available_models, index=0)
-    auto_tts_who = st.selectbox(
-        "Кого озвучувати автоматично:",
-        ["Вимкнено"] + list(PERSONAS.keys()),
-        index=1
+    model_name = st.selectbox(
+        "Основна модель (при збої підстрахує інша):",
+        available_models,
+        index=0
     )
-    memory_limit = st.slider("Пам'ять (повідомлень):", 2, 16, 6, 2)
-
+    temperature = st.slider(
+        "Температура (креативність):",
+        min_value=0.0, max_value=1.0, value=0.3, step=0.1
+    )
+    memory_limit = st.slider(
+        "Пам'ять (останніх повідомлень):",
+        min_value=2, max_value=20, value=10, step=2
+    )
+    
     st.divider()
-    if st.button("🔄 Оновити моделі"):
-        st.cache_data.clear()
-        st.rerun()
-    if st.button("🗑️ Очистити чат"):
+    if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
         st.rerun()
 
-st.title("🌌 Тріо-Асистент: Сарказм, Пацан і Кіт")
+    if "messages" in st.session_state and st.session_state.messages:
+        st.download_button(
+            label="📥 Скачати історію (JSON)",
+            data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
+            file_name="chat_history.json",
+            mime="application/json"
+        )
 
-if HAS_CAT:
-    try:
-        if hasattr(cat_avatar, "render_cat"):
-            cat_avatar.render_cat()
-        elif hasattr(cat_avatar, "show_cat"):
-            cat_avatar.show_cat()
-    except Exception:
-        pass
+st.title("🤖 Gemini JSON Асистент")
 
 if not api_key:
-    st.info("👈 Відкрийте ліве меню (**>>**) та вставте ваш ключ (**AQ...**), щоб запустити всю команду.")
+    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
     st.stop()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
-
 async def _generate_voice(text, voice):
     communicate = edge_tts.Communicate(text, voice)
     audio_bytes = b""
@@ -144,94 +105,97 @@ async def _generate_voice(text, voice):
 
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
-
-def ask_persona(prompt_text, history_msgs, persona_cfg, models_list):
-    contents = []
-    for m in history_msgs:
-        if m["role"] == "user":
-            contents.append({"role": "user", "parts": [{"text": m["content"]}]})
-        else:
-            combined = " | ".join([f"{k}: {v}" for k, v in m["replies"].items()])
-            contents.append({"role": "model", "parts": [{"text": combined}]})
-
-    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
-    for m_name in models_list[:4]:
-        url = f"{BASE_URL}/{m_name}:generateContent"
-        gen_config = {"temperature": persona_cfg["temp"]}
-        if "2.5" in m_name or "3." in m_name:
-            gen_config["thinkingConfig"] = {"thinkingBudget": 0}
-
-        payload = {
-            "contents": contents,
-            "systemInstruction": {"parts": [{"text": persona_cfg["prompt"] + " Відповідай українською."}]},
-            "generationConfig": gen_config,
-            "safetySettings": [
-                {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-                {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-                {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-                {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
-            ]
-        }
-        try:
-            res = requests.post(url, headers=headers, json=payload, timeout=12)
-            if res.status_code == 200:
-                return res.json()["candidates"][0]["content"]["parts"][0]["text"], m_name
-        except Exception:
-            continue
-    return "⚠️ Зараз зайнятий, спробуй ще раз.", "error"
-
-for idx, msg in enumerate(st.session_state.messages):
+    
+for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if msg["role"] == "user":
             st.markdown(msg["content"])
         else:
-            replies = msg["replies"]
-            cols = st.columns(len(replies))
-            for col, (p_name, p_text) in zip(cols, replies.items()):
-                with col:
-                    st.subheader(p_name)
-                    st.markdown(p_text)
-                    voice = PERSONAS.get(p_name, {}).get("voice", "uk-UA-OstapNeural")
-                    if st.button("🔊 Озвучити", key=f"tts_{idx}_{p_name}"):
-                        st.audio(get_audio(p_text, voice), format="audio/mp3", autoplay=True)
+            tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+            with tab1:
+                data = msg["parsed"]
+                st.info(f"**Резюме:** {data['summary']}")
+                st.markdown(data["detailed_answer"])
+                st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
+                st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
+            with tab2:
+                st.json(msg["parsed"])
 
-if prompt := st.chat_input("Напишіть питання всій команді..."):
-    if not active_bots:
-        st.warning("Оберіть хоча б одного бота у лівому меню!")
-        st.stop()
-
+if prompt := st.chat_input("Напишіть ваше запитання..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     recent_msgs = st.session_state.messages[-memory_limit:]
+    contents = []
+    for m in recent_msgs:
+        role = "user" if m["role"] == "user" else "model"
+        text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
+        contents.append({"role": role, "parts": [{"text": text}]})
+
     models_queue = [model_name] + [m for m in available_models if m != model_name]
 
     with st.chat_message("assistant"):
-        cols = st.columns(len(active_bots))
-        new_replies = {}
+        with st.spinner("Генерую відповідь..."):
+            headers = {
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key
+            }
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+            "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+        },
+                                      
+                "generationConfig": {
+                    "temperature": temperature,
+                    "responseMimeType": "application/json",
+                    "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+                        },
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
+                    }
+                }
+            }
 
-        for col, p_name in zip(cols, active_bots):
-            with col:
-                st.subheader(p_name)
-                placeholder = st.empty()
-                placeholder.info("⏳ Друкує...")
-                reply_text, used_m = ask_persona(prompt, recent_msgs, PERSONAS[p_name], models_queue)
-                placeholder.markdown(reply_text)
-                new_replies[p_name] = reply_text
+            success = False
+            last_error = ""
+            for current_model in models_queue[:5]:
+                url = f"{BASE_URL}/{current_model}:generateContent"
+                try:
+                    res = requests.post(url, headers=headers, json=payload, timeout=45)
+                    if res.status_code == 200:
+                        result_json = res.json()
+                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed_data = json.loads(raw_text)
+                        
+                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                        with tab1:
+                            st.info(f"**Резюме:** {parsed_data['summary']}")
+                            st.markdown(parsed_data["detailed_answer"])
+                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                        with tab2:
+                            st.json(parsed_data)
 
-                voice = PERSONAS[p_name]["voice"]
-                if auto_tts_who == p_name:
-                    try:
-                        st.audio(get_audio(reply_text, voice), format="audio/mp3", autoplay=True)
-                    except Exception:
-                        pass
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "parsed": parsed_data,
+                            "used_model": current_model
+                        })
+                        success = True
+                        break
+                    else:
+                        last_error = f"{current_model}: {res.status_code}"
+                        continue
+                except Exception as e:
+                    last_error = f"{current_model}: {e}"
+                    continue
 
-                if st.button("🔊 Озвучити", key=f"tts_new_{len(st.session_state.messages)}_{p_name}"):
-                    st.audio(get_audio(reply_text, voice), format="audio/mp3", autoplay=True)
-
-        st.session_state.messages.append({
-            "role": "assistant",
-            "replies": new_replies
-        })
-
+            if not success:
+                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
