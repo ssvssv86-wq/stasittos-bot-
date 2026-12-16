@@ -131,8 +131,9 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-                    "parts": [{"text": "Ти корисний ШІ-асистент. Завжди відповідай українською мовою у заданому JSON-форматі."}]
-                },
+            "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+        },
+                                      ,
                 "generationConfig": {
                     "temperature": temperature,
                     "responseMimeType": "application/json",
