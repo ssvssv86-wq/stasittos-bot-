@@ -1,6 +1,8 @@
 import os
 import json
 import time
+import random
+import urllib.parse
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -96,6 +98,7 @@ class BotResponse(BaseModel):
     detailed_answer: str = Field(description="Детальна, розгорнута відповідь на запит")
     key_terms: list[str] = Field(description="Список ключових термінів або тез")
     confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
+    image_prompt_en: str = Field(description="Якщо користувач просить намалювати/згенерувати картинку, напиши детальний промпт англійською мовою для генератора зображень, інакше залиш порожнім")
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
@@ -122,7 +125,6 @@ def get_available_models(key):
     except Exception:
         pass
     return fallback_list
-
 
 api_key = ""
 with st.sidebar:
@@ -152,7 +154,7 @@ with st.sidebar:
     )
     temperature = st.slider(
         "Температура (креативність):",
-        min_value=0.0, max_value=1.0, value=0.3, step=0.1
+        min_value=0.0, max_value=1.0, value=0.4, step=0.1
     )
     memory_limit = st.slider(
         "Пам'ять (останніх повідомлень):",
@@ -185,7 +187,6 @@ if garland_on:
           if (pWin._garlandRunning) return;
           pWin._garlandRunning = true;
 
-          // Високі частоти пищалки китайської гірлянди (октава 6, square wave)
           const notes = [
             [1318.5,0.22],[1318.5,0.22],[1318.5,0.44],
             [1318.5,0.22],[1318.5,0.22],[1318.5,0.44],
@@ -270,6 +271,14 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
+def generate_image_bytes(en_prompt):
+    encoded = urllib.parse.quote(en_prompt)
+    seed = random.randint(1, 999999)
+    img_url = f"https://pollinations.ai{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
+    r = requests.get(img_url, timeout=30)
+    if r.status_code == 200 and r.content:
+        return r.content
+    return None
 
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
@@ -281,6 +290,15 @@ for idx, msg in enumerate(st.session_state.messages):
                 data = msg["parsed"]
                 st.info(f"**Резюме:** {data['summary']}")
                 st.markdown(data["detailed_answer"])
+                if msg.get("image_bytes"):
+                    st.image(msg["image_bytes"], use_container_width=True)
+                    st.download_button(
+                        "📥 Скачати картинку",
+                        data=msg["image_bytes"],
+                        file_name=f"star_bot_{idx}.jpg",
+                        mime="image/jpeg",
+                        key=f"dl_img_{idx}"
+                    )
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
                 col1, col2 = st.columns(2)
@@ -291,7 +309,7 @@ for idx, msg in enumerate(st.session_state.messages):
             with tab2:
                 st.json(msg["parsed"])
 
-if prompt := st.chat_input("Напишіть ваше запитання..."):
+if prompt := st.chat_input("Напишіть питання або «Намалюй...»"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -315,12 +333,13 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                 "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
                 "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
                 "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"},
+                "image_prompt_en": {"type": "STRING", "description": "Детальний промпт англійською мовою для генерації зображення, якщо користувач просить намалювати/згенерувати картинку/фото/арт, інакше порожній рядок"}
             }
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник, який ТАКОЖ вміє малювати картинки. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Якщо користувач просить щось намалювати, згенерувати картинку, фото чи арт — не відмовляйся, а з гумором прокоментуй шедевр у detailed_answer і заповни поле image_prompt_en детальним описом картинки англійською мовою. Завжди відповідай українською мовою у заданому JSON-форматі."}]
                 },
                 "generationConfig": {
                     "temperature": temperature,
@@ -328,7 +347,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "responseSchema": {
                         "type": "OBJECT",
                         "properties": schema_props,
-                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score", "image_prompt_en"]
                     }
                 }
             }
@@ -344,10 +363,28 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
                         
+                        img_bytes = None
+                        en_prompt = parsed_data.get("image_prompt_en", "").strip()
+                        if en_prompt:
+                            with st.spinner("🎨 Малюю шедевр..."):
+                                try:
+                                    img_bytes = generate_image_bytes(en_prompt)
+                                except Exception:
+                                    pass
+
                         tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
                         with tab1:
                             st.info(f"**Резюме:** {parsed_data['summary']}")
                             st.markdown(parsed_data["detailed_answer"])
+                            if img_bytes:
+                                st.image(img_bytes, use_container_width=True)
+                                st.download_button(
+                                    "📥 Скачати картинку",
+                                    data=img_bytes,
+                                    file_name=f"star_bot_{len(st.session_state.messages)}.jpg",
+                                    mime="image/jpeg",
+                                    key=f"dl_new_{len(st.session_state.messages)}"
+                                )
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
                             
@@ -369,7 +406,8 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                         st.session_state.messages.append({
                             "role": "assistant",
                             "parsed": parsed_data,
-                            "used_model": current_model
+                            "used_model": current_model,
+                            "image_bytes": img_bytes
                         })
                         success = True
                         break
@@ -382,5 +420,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
-
 
