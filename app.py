@@ -155,7 +155,7 @@ with st.sidebar:
         ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
         format_func=lambda v: "Остап (чоловічий)" if "Ostap" in v else "Поліна (жіночий)"
     )
-    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
+    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.7, step=0.1)
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
 
     st.divider()
@@ -260,9 +260,15 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Відповідай лаконічно і по суті українською мовою у заданому JSON-форматі."}]
+                    "parts": [{"text": "Ти — зухвалий, цинічний вуличний тип з району, який ніколи не лізе за словом у кишеню. Спілкуйся на «ти», грубувато, з жорстким сарказмом, вуличним сленгом, підколами та без жодної ввічливості чи моралізаторства. Не читай нотацій і не вибачайся. Відповідай лаконічно українською мовою у заданому JSON-форматі."}]
                 },
-                "generationConfig": gen_config
+                "generationConfig": gen_config,
+                "safetySettings": [
+                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
+                ]
             }
 
             try:
