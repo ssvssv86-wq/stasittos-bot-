@@ -3,14 +3,89 @@ import json
 import time
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from pydantic import BaseModel, Field
 import asyncio
 import edge_tts
 
 st.set_page_config(
-    page_title="Gemini JSON Бот",
-    page_icon="🤖",
+    page_title="Зоряний Бот",
+    page_icon="🌌",
     layout="wide"
+)
+
+st.markdown(
+    """
+    <style>
+    @keyframes twinkleSlow {
+        0%, 100% { opacity: 0.25; }
+        50% { opacity: 1; }
+    }
+    @keyframes twinkleFast {
+        0%, 100% { opacity: 0.9; }
+        50% { opacity: 0.15; }
+    }
+    .stApp {
+        background: radial-gradient(ellipse at bottom, #0d1d31 0%, #050811 100%);
+        background-attachment: fixed;
+    }
+    .stApp::before {
+        content: "";
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        pointer-events: none;
+        z-index: 0;
+        background-image:
+            radial-gradient(2.5px 2.5px at 12% 18%, #ffffff, transparent),
+            radial-gradient(3px 3px at 17% 20%, #cce0ff, transparent),
+            radial-gradient(2.5px 2.5px at 21% 19%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 25% 23%, #ffffff, transparent),
+            radial-gradient(3px 3px at 31% 22%, #ffe9c4, transparent),
+            radial-gradient(2.5px 2.5px at 32% 29%, #ffffff, transparent),
+            radial-gradient(3px 3px at 26% 30%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 48% 12%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 64% 15%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 79% 21%, #ffffff, transparent),
+            radial-gradient(3px 3px at 86% 14%, #ffe9c4, transparent),
+            radial-gradient(2px 2px at 10% 62%, #cce0ff, transparent),
+            radial-gradient(2.5px 2.5px at 42% 82%, #ffe9c4, transparent),
+            radial-gradient(2px 2px at 58% 88%, #ffffff, transparent);
+        background-size: 100% 100%;
+        animation: twinkleSlow 4s infinite ease-in-out;
+    }
+    .stApp::after {
+        content: "";
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        pointer-events: none;
+        z-index: 0;
+        background-image:
+            radial-gradient(3px 3px at 73% 34%, #ffe9c4, transparent),
+            radial-gradient(2.5px 2.5px at 82% 36%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 76% 43%, #ffffff, transparent),
+            radial-gradient(2px 2px at 78% 44%, #ffffff, transparent),
+            radial-gradient(2px 2px at 80% 45%, #ffffff, transparent),
+            radial-gradient(3px 3px at 72% 53%, #cce0ff, transparent),
+            radial-gradient(2.5px 2.5px at 83% 52%, #ffffff, transparent),
+            radial-gradient(2px 2px at 35% 14%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 53% 28%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 15% 44%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 45% 59%, #ffe9c4, transparent),
+            radial-gradient(2px 2px at 63% 77%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 27% 85%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 89% 88%, #ffffff, transparent);
+        background-size: 100% 100%;
+        animation: twinkleFast 2.8s infinite ease-in-out;
+    }
+    header[data-testid="stHeader"] {
+        background: rgba(5, 8, 17, 0.4) !important;
+    }
+    section[data-testid="stSidebar"] {
+        background-color: rgba(10, 17, 34, 0.9) !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
 )
 
 BASE_HOST = "generativelanguage" + ".googleapis.com"
@@ -48,6 +123,7 @@ def get_available_models(key):
         pass
     return fallback_list
 
+
 api_key = ""
 with st.sidebar:
     st.header("🔑 Доступ")
@@ -62,9 +138,17 @@ with st.sidebar:
     st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
     model_name = st.selectbox(
-        "Основна модель (при збої підстрахує інша):",
+        "Основна модель:",
         available_models,
         index=0
+    )
+    garland_on = st.toggle("🎄 Китайська гірлянда (Jingle Bells)", value=True)
+    auto_tts = st.toggle("🔊 Автоозвучка відповіді", value=True)
+    default_voice = st.selectbox(
+        "Голос автоозвучки:",
+        ["uk-UA-PolinaNeural", "uk-UA-OstapNeural"],
+        index=0,
+        format_func=lambda v: "Поліна (жіночий)" if "Polina" in v else "Остап (чоловічий)"
     )
     temperature = st.slider(
         "Температура (креативність):",
@@ -92,7 +176,81 @@ with st.sidebar:
             mime="application/json"
         )
 
-st.title("🤖 Gemini JSON Асистент")
+if garland_on:
+    components.html(
+        """
+        <script>
+        (function() {
+          const pWin = window.parent;
+          if (pWin._garlandRunning) return;
+          pWin._garlandRunning = true;
+
+          // Високі частоти пищалки китайської гірлянди (октава 6, square wave)
+          const notes = [
+            [1318.5,0.22],[1318.5,0.22],[1318.5,0.44],
+            [1318.5,0.22],[1318.5,0.22],[1318.5,0.44],
+            [1318.5,0.22],[1568.0,0.22],[1046.5,0.32],[1174.7,0.14],[1318.5,0.75],
+            [1396.9,0.22],[1396.9,0.22],[1396.9,0.32],[1396.9,0.14],
+            [1396.9,0.22],[1318.5,0.22],[1318.5,0.22],[1318.5,0.22],
+            [1318.5,0.22],[1174.7,0.22],[1174.7,0.22],[1318.5,0.22],[1174.7,0.44],[1568.0,0.48]
+          ];
+
+          function startGarland() {
+            if (pWin._garlandStarted) return;
+            const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') ctx.resume();
+            pWin._garlandStarted = true;
+            pWin._garlandCtx = ctx;
+
+            function loopMelody() {
+              if (!pWin._garlandRunning) return;
+              let t = ctx.currentTime + 0.05;
+              let total = 0;
+              notes.forEach(([freq, dur]) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(freq, t);
+                gain.gain.setValueAtTime(0.025, t);
+                gain.gain.exponentialRampToValueAtTime(0.0005, t + dur * 0.78);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(t);
+                osc.stop(t + dur * 0.82);
+                t += dur;
+                total += dur;
+              });
+              pWin._garlandTimer = setTimeout(loopMelody, (total + 0.45) * 1000);
+            }
+            loopMelody();
+          }
+
+          ['pointerdown', 'keydown', 'touchstart', 'click'].forEach(evt => {
+            pWin.document.addEventListener(evt, startGarland, { once: true });
+          });
+          startGarland();
+        })();
+        </script>
+        """,
+        height=0
+    )
+else:
+    components.html(
+        """
+        <script>
+        const pWin = window.parent;
+        pWin._garlandRunning = false;
+        pWin._garlandStarted = false;
+        if (pWin._garlandTimer) clearTimeout(pWin._garlandTimer);
+        if (pWin._garlandCtx) { try { pWin._garlandCtx.close(); } catch(e){} }
+        </script>
+        """,
+        height=0
+    )
+
+st.title("🌌 Зоряний JSON Асистент")
 
 if not api_key:
     st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
@@ -112,6 +270,7 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
+
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         if msg["role"] == "user":
@@ -125,10 +284,10 @@ for idx, msg in enumerate(st.session_state.messages):
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
                 col1, col2 = st.columns(2)
-                if col1.button("🔊 Остап", key=f"ostap_{idx}"):
-                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                if col2.button("🔊 Поліна", key=f"polina_{idx}"):
+                if col1.button("🔊 Поліна", key=f"polina_{idx}"):
                     st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                if col2.button("🔊 Остап", key=f"ostap_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
             with tab2:
                 st.json(msg["parsed"])
 
@@ -191,11 +350,19 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                             st.markdown(parsed_data["detailed_answer"])
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            
+                            if auto_tts:
+                                try:
+                                    audio_data = get_audio(parsed_data["detailed_answer"], default_voice)
+                                    st.audio(audio_data, format="audio/mp3", autoplay=True)
+                                except Exception:
+                                    pass
+
                             col1, col2 = st.columns(2)
-                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                            if col1.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
                                 st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
                         with tab2:
                             st.json(parsed_data)
 
@@ -215,4 +382,5 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
+
 
