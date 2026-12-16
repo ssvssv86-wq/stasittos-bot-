@@ -11,7 +11,6 @@ st.set_page_config(
     layout="wide"
 )
 
-# Підключаємо модуль кота, якщо він є у репозиторії
 try:
     import cat_avatar
     HAS_CAT = True
@@ -63,7 +62,7 @@ PERSONAS = {
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    fallback_list = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
     if not key:
         return fallback_list
     try:
@@ -77,7 +76,7 @@ def get_available_models(key):
                 and "gemini" in m["name"].lower()
                 and not any(bad in m["name"].lower() for bad in excluded)
             ]
-            models.sort(key=lambda x: (0 if "2.5-flash" in x and "lite" not in x else 1 if "3.1-flash-lite" in x else 2, x))
+            models.sort(key=lambda x: (0 if "3.1-flash-lite" in x else 1 if "2.5-flash-lite" in x else 2 if "2.5-flash" in x else 3, x))
             return models if models else fallback_list
     except Exception:
         pass
@@ -105,7 +104,7 @@ with st.sidebar:
     auto_tts_who = st.selectbox(
         "Кого озвучувати автоматично:",
         ["Вимкнено"] + list(PERSONAS.keys()),
-        index=2
+        index=1
     )
     memory_limit = st.slider("Пам'ять (повідомлень):", 2, 16, 6, 2)
 
@@ -156,7 +155,7 @@ def ask_persona(prompt_text, history_msgs, persona_cfg, models_list):
             contents.append({"role": "model", "parts": [{"text": combined}]})
 
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
-    for m_name in models_list[:3]:
+    for m_name in models_list[:4]:
         url = f"{BASE_URL}/{m_name}:generateContent"
         gen_config = {"temperature": persona_cfg["temp"]}
         if "2.5" in m_name or "3." in m_name:
