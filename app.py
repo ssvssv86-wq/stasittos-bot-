@@ -133,7 +133,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                 "systemInstruction": {
             "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
         },
-                                      ,
+                                      
                 "generationConfig": {
                     "temperature": temperature,
                     "responseMimeType": "application/json",
