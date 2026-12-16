@@ -8,9 +8,100 @@ import asyncio
 import edge_tts
 
 st.set_page_config(
-    page_title="Gemini JSON Бот",
-    page_icon="🤖",
+    page_title="Зоряний Бот",
+    page_icon="🌌",
     layout="wide"
+)
+
+st.markdown(
+    """
+    <style>
+    @keyframes twinkleSlow {
+        0%, 100% { opacity: 0.25; }
+        50% { opacity: 0.95; }
+    }
+    @keyframes twinkleFast {
+        0%, 100% { opacity: 0.85; }
+        50% { opacity: 0.15; }
+    }
+
+    .stApp {
+        background: radial-gradient(ellipse at bottom, #0d1d31 0%, #060913 100%);
+        background-attachment: fixed;
+    }
+
+    /* Перший шар мерехтливих зірок і сузір'їв */
+    .stApp::before {
+        content: "";
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        pointer-events: none;
+        z-index: 0;
+        background-image:
+            /* Сузір'я Великої Ведмедиці / Кассіопеї (схематичні скупчення) */
+            radial-gradient(2px 2px at 12% 18%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 16% 21%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 20% 19%, #ffffff, transparent),
+            radial-gradient(2px 2px at 24% 24%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 29% 23%, #ffe9c4, transparent),
+            radial-gradient(2px 2px at 31% 29%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 25% 30%, #cce0ff, transparent),
+            /* Розсип зірок */
+            radial-gradient(1.5px 1.5px at 45% 12%, #ffffff, transparent),
+            radial-gradient(2px 2px at 62% 15%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 78% 22%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 85% 14%, #ffe9c4, transparent),
+            radial-gradient(1.5px 1.5px at 91% 28%, #ffffff, transparent),
+            radial-gradient(2px 2px at 8% 55%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 18% 68%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 72% 62%, #ffffff, transparent),
+            radial-gradient(2px 2px at 82% 74%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 93% 65%, #ffffff, transparent),
+            radial-gradient(2px 2px at 38% 82%, #ffe9c4, transparent),
+            radial-gradient(1.5px 1.5px at 54% 88%, #ffffff, transparent);
+        background-size: 100% 100%;
+        animation: twinkleSlow 4.5s infinite ease-in-out;
+    }
+
+    /* Другий шар зірок зі зміщеним ритмом мерехтіння */
+    .stApp::after {
+        content: "";
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        pointer-events: none;
+        z-index: 0;
+        background-image:
+            /* Сузір'я Оріона праворуч */
+            radial-gradient(2.5px 2.5px at 74% 35%, #ffe9c4, transparent),
+            radial-gradient(2px 2px at 81% 37%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 76% 43%, #ffffff, transparent),
+            radial-gradient(1.5px 1.5px at 78% 44%, #ffffff, transparent),
+            radial-gradient(1.5px 1.5px at 80% 45%, #ffffff, transparent),
+            radial-gradient(2.5px 2.5px at 73% 52%, #cce0ff, transparent),
+            radial-gradient(2px 2px at 82% 51%, #ffffff, transparent),
+            /* Додаткові дрібні зірки */
+            radial-gradient(1.5px 1.5px at 34% 14%, #ffffff, transparent),
+            radial-gradient(2px 2px at 52% 28%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 66% 8%, #ffffff, transparent),
+            radial-gradient(1.5px 1.5px at 14% 42%, #ffffff, transparent),
+            radial-gradient(2px 2px at 44% 58%, #ffe9c4, transparent),
+            radial-gradient(1.5px 1.5px at 61% 78%, #ffffff, transparent),
+            radial-gradient(2px 2px at 26% 86%, #cce0ff, transparent),
+            radial-gradient(1.5px 1.5px at 88% 89%, #ffffff, transparent);
+        background-size: 100% 100%;
+        animation: twinkleFast 3.2s infinite ease-in-out;
+    }
+
+    /* Прозоріша верхня панель та бокове меню під стиль неба */
+    header[data-testid="stHeader"] {
+        background: rgba(6, 9, 19, 0.4) !important;
+    }
+    section[data-testid="stSidebar"] {
+        background-color: rgba(10, 17, 34, 0.88) !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
 )
 
 BASE_HOST = "generativelanguage" + ".googleapis.com"
@@ -86,7 +177,7 @@ with st.sidebar:
             mime="application/json"
         )
 
-st.title("🤖 Gemini JSON Асистент")
+st.title("🌌 Зоряний Асистент")
 
 if not api_key:
     st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
@@ -156,56 +247,3 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "responseMimeType": "application/json",
                     "responseSchema": {
                         "type": "OBJECT",
-                        "properties": {
-                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
-                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
-                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
-                        },
-                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
-                    }
-                }
-            }
-
-            success = False
-            last_error = ""
-            for current_model in models_queue[:5]:
-                url = f"{BASE_URL}/{current_model}:generateContent"
-                try:
-                    res = requests.post(url, headers=headers, json=payload, timeout=45)
-                    if res.status_code == 200:
-                        result_json = res.json()
-                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
-                        parsed_data = json.loads(raw_text)
-
-                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-                        with tab1:
-                            st.info(f"**Резюме:** {parsed_data['summary']}")
-                            st.markdown(parsed_data["detailed_answer"])
-                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
-                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
-                            col1, col2 = st.columns(2)
-                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
-                        with tab2:
-                            st.json(parsed_data)
-
-                        st.session_state.messages.append({
-                            "role": "assistant",
-                            "parsed": parsed_data,
-                            "used_model": current_model
-                        })
-                        success = True
-                        break
-                    else:
-                        last_error = f"{current_model}: {res.status_code}"
-                        continue
-                except Exception as e:
-                    last_error = f"{current_model}: {e}"
-                    continue
-
-            if not success:
-                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
-
