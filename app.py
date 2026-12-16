@@ -103,8 +103,27 @@ class BotResponse(BaseModel):
     key_terms: list[str] = Field(description="Список ключових термінів або тез")
     confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
 
+@st.cache_data(ttl=3600)
 def get_available_models(key):
-    return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    fallback_list = ["gemini-2.5-flash", "gemini-robotics-er-2-preview", "gemini-2.5-flash-lite"]
+    if not key:
+        return fallback_list
+    try:
+        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=10)
+        if r.status_code == 200:
+            models = [
+                m["name"].replace("models/", "")
+                for m in r.json().get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+                and "gemini" in m["name"]
+                and "embedding" not in m["name"]
+                and "nano-banana" not in m["name"]
+            ]
+            models.sort(key=lambda x: (0 if "2.5-flash" in x else (1 if "robotics" in x else 2), x))
+            return models if models else fallback_list
+    except Exception:
+        pass
+    return fallback_list
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -229,7 +248,7 @@ if prompt := st.chat_input("Напишіть ваше запитання кот�
 
             success = False
             last_error = ""
-            for current_model in models_queue:
+            for current_model in models_queue[:8]:
                 url = f"{BASE_URL}/{current_model}:generateContent"
                 try:
                     res = requests.post(url, headers=headers, json=payload, timeout=45)
@@ -260,4 +279,4 @@ if prompt := st.chat_input("Напишіть ваше запитання кот�
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
-                    
+                
