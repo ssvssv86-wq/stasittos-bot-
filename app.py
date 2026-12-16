@@ -6,10 +6,11 @@ import streamlit as st
 from pydantic import BaseModel, Field
 import asyncio
 import edge_tts
+from cat_avatar import render_talking_cat
 
 st.set_page_config(
-    page_title="Зоряний Бот",
-    page_icon="🌌",
+    page_title="Зоряний Кіт",
+    page_icon="🐱",
     layout="wide"
 )
 
@@ -122,6 +123,7 @@ def get_available_models(key):
     except Exception:
         pass
     return fallback_list
+
 with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
@@ -132,15 +134,24 @@ with st.sidebar:
     ).strip()
 
     st.divider()
+    st.header("🔊 Голос Кота")
+    voice_choice = st.selectbox(
+        "Автоозвучка відповідей:",
+        ["Остап (чоловічий)", "Поліна (жіночий)", "Вимкнено"],
+        index=0
+    )
+
+    st.divider()
     st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
-    model_name = st.selectbox("Основна модель (при збої підстрахує інша):", available_models, index=0)
+    model_name = st.selectbox("Основна модель:", available_models, index=0)
     temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
 
     st.divider()
     if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
+        st.session_state.current_audio = None
         st.rerun()
 
     if "messages" in st.session_state and st.session_state.messages:
@@ -151,14 +162,10 @@ with st.sidebar:
             mime="application/json"
         )
 
-st.title("🌌 Зоряний Асистент")
-
-if not api_key:
-    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
-    st.stop()
-
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "current_audio" not in st.session_state:
+    st.session_state.current_audio = None
 
 async def _generate_voice(text, voice):
     communicate = edge_tts.Communicate(text, voice)
@@ -171,8 +178,17 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
+# Відображаємо пухнастого кота, який говорить, у верхній частині екрана
+cat_placeholder = st.empty()
+with cat_placeholder.container():
+    render_talking_cat(st.session_state.current_audio)
+
+if not api_key:
+    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
+    st.stop()
+
 for idx, msg in enumerate(st.session_state.messages):
-    with st.chat_message(msg["role"]):
+    with st.chat_message(msg["role"], avatar="🐱" if msg["role"] == "assistant" else None):
         if msg["role"] == "user":
             st.markdown(msg["content"])
         else:
@@ -185,13 +201,15 @@ for idx, msg in enumerate(st.session_state.messages):
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
                 col1, col2 = st.columns(2)
                 if col1.button("🔊 Остап", key=f"ostap_{idx}"):
-                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                    st.session_state.current_audio = get_audio(data["detailed_answer"], "uk-UA-OstapNeural")
+                    st.rerun()
                 if col2.button("🔊 Поліна", key=f"polina_{idx}"):
-                    st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                    st.session_state.current_audio = get_audio(data["detailed_answer"], "uk-UA-PolinaNeural")
+                    st.rerun()
             with tab2:
                 st.json(msg["parsed"])
 
-if prompt := st.chat_input("Напишіть ваше запитання..."):
+if prompt := st.chat_input("Напишіть ваше запитання коту..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -205,13 +223,13 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
     models_queue = [model_name] + [m for m in available_models if m != model_name]
 
-    with st.chat_message("assistant"):
-        with st.spinner("Генерую відповідь..."):
+    with st.chat_message("assistant", avatar="🐱"):
+        with st.spinner("Кіт думає..."):
             headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                    "parts": [{"text": "Ти — пухнастий, зухвалий та саркастичний кіт-асистент. Спілкуйся максимально просто, з гумором, легким котячим снобізмом та розмовним сленгом. Завжди відповідай українською мовою у заданому JSON-форматі."}]
                 },
                 "generationConfig": {
                     "temperature": temperature,
@@ -240,19 +258,12 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
 
-                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-                        with tab1:
-                            st.info(f"**Резюме:** {parsed_data['summary']}")
-                            st.markdown(parsed_data["detailed_answer"])
-                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
-                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
-                            col1, col2 = st.columns(2)
-                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
-                        with tab2:
-                            st.json(parsed_data)
+                        # Автоматична озвучка відповіді
+                        if voice_choice != "Вимкнено":
+                            selected_voice = "uk-UA-OstapNeural" if "Остап" in voice_choice else "uk-UA-PolinaNeural"
+                            st.session_state.current_audio = get_audio(parsed_data["detailed_answer"], selected_voice)
+                        else:
+                            st.session_state.current_audio = None
 
                         st.session_state.messages.append({
                             "role": "assistant",
@@ -260,7 +271,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                             "used_model": current_model
                         })
                         success = True
-                        break
+                        st.rerun()
                     else:
                         last_error = f"{current_model}: {res.status_code}"
                         continue
@@ -270,4 +281,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
-        
+    
