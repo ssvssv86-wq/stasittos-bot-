@@ -1,17 +1,22 @@
 import os
 import json
-import time
 import requests
 import streamlit as st
-from pydantic import BaseModel, Field
 import asyncio
 import edge_tts
 
 st.set_page_config(
-    page_title="Зоряний Бот",
+    page_title="Зоряний Тріо-Бот",
     page_icon="🌌",
     layout="wide"
 )
+
+# Підключаємо модуль кота, якщо він є у репозиторії
+try:
+    import cat_avatar
+    HAS_CAT = True
+except Exception:
+    HAS_CAT = False
 
 st.markdown(
     """
@@ -20,67 +25,9 @@ st.markdown(
         0%, 100% { opacity: 0.25; }
         50% { opacity: 0.95; }
     }
-    @keyframes twinkleFast {
-        0%, 100% { opacity: 0.85; }
-        50% { opacity: 0.15; }
-    }
     .stApp {
         background: radial-gradient(ellipse at bottom, #0d1d31 0%, #060913 100%);
         background-attachment: fixed;
-    }
-    .stApp::before {
-        content: "";
-        position: fixed;
-        top: 0; left: 0; right: 0; bottom: 0;
-        pointer-events: none;
-        z-index: 0;
-        background-image:
-            radial-gradient(2px 2px at 12% 18%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 16% 21%, #cce0ff, transparent),
-            radial-gradient(2px 2px at 20% 19%, #ffffff, transparent),
-            radial-gradient(2px 2px at 24% 24%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 29% 23%, #ffe9c4, transparent),
-            radial-gradient(2px 2px at 31% 29%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 25% 30%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 45% 12%, #ffffff, transparent),
-            radial-gradient(2px 2px at 62% 15%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 78% 22%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 85% 14%, #ffe9c4, transparent),
-            radial-gradient(1.5px 1.5px at 91% 28%, #ffffff, transparent),
-            radial-gradient(2px 2px at 8% 55%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 18% 68%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 72% 62%, #ffffff, transparent),
-            radial-gradient(2px 2px at 82% 74%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 93% 65%, #ffffff, transparent),
-            radial-gradient(2px 2px at 38% 82%, #ffe9c4, transparent),
-            radial-gradient(1.5px 1.5px at 54% 88%, #ffffff, transparent);
-        background-size: 100% 100%;
-        animation: twinkleSlow 4.5s infinite ease-in-out;
-    }
-    .stApp::after {
-        content: "";
-        position: fixed;
-        top: 0; left: 0; right: 0; bottom: 0;
-        pointer-events: none;
-        z-index: 0;
-        background-image:
-            radial-gradient(2.5px 2.5px at 74% 35%, #ffe9c4, transparent),
-            radial-gradient(2px 2px at 81% 37%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 76% 43%, #ffffff, transparent),
-            radial-gradient(1.5px 1.5px at 78% 44%, #ffffff, transparent),
-            radial-gradient(1.5px 1.5px at 80% 45%, #ffffff, transparent),
-            radial-gradient(2.5px 2.5px at 73% 52%, #cce0ff, transparent),
-            radial-gradient(2px 2px at 82% 51%, #ffffff, transparent),
-            radial-gradient(1.5px 1.5px at 34% 14%, #ffffff, transparent),
-            radial-gradient(2px 2px at 52% 28%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 66% 8%, #ffffff, transparent),
-            radial-gradient(1.5px 1.5px at 14% 42%, #ffffff, transparent),
-            radial-gradient(2px 2px at 44% 58%, #ffe9c4, transparent),
-            radial-gradient(1.5px 1.5px at 61% 78%, #ffffff, transparent),
-            radial-gradient(2px 2px at 26% 86%, #cce0ff, transparent),
-            radial-gradient(1.5px 1.5px at 88% 89%, #ffffff, transparent);
-        background-size: 100% 100%;
-        animation: twinkleFast 3.2s infinite ease-in-out;
     }
     header[data-testid="stHeader"] {
         background: rgba(6, 9, 19, 0.4) !important;
@@ -96,25 +43,27 @@ st.markdown(
 BASE_HOST = "generativelanguage" + ".googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
-SYSTEM_PROMPT = """
-Ти — неформальний співрозмовник. Спілкуйся максимально просто, зухвало та використовуй молодіжний сленг.
-Відповідай коротко, з гумором, уникай офіційного та роботоподібного стилю.
-"""
-
-class BotResponse(BaseModel):
-    summary: str = Field(description="Коротке резюме відповіді (1-2 речення)")
-    detailed_answer: str = Field(description="Детальна, розгорнута відповідь на запит")
-    key_terms: list[str] = Field(description="Список ключових термінів або тез")
-    confidence_score: int = Field(description="Оцінка впевненості у відповіді від 1 до 10")
+PERSONAS = {
+    "🌌 Саркастичний": {
+        "prompt": "Ти — саркастичний та неформальний співрозмовник. Відповідай коротко (2-3 речення), з гумором, використовуй сленг. Уникай офіційного стилю.",
+        "voice": "uk-UA-PolinaNeural",
+        "temp": 0.6
+    },
+    "🧢 Дворовий Пацан": {
+        "prompt": "Ти — нахабний дворовий пацан з району, майстер жорсткої «прожарки» та чорного гумору. Одразу на «ти», з наїздом, понтами і дворовим сленгом. Відповідай коротко (2-3 речення), різко, без жодної ввічливості чи моралі.",
+        "voice": "uk-UA-OstapNeural",
+        "temp": 0.85
+    },
+    "😼 Зухвалий Кіт": {
+        "prompt": "Ти — балакучий, нахабний і лінивий вуличний кіт. Вважаєш людей своїми рабами. Вставляй котячі замашки (мур, няв, пішов спати, де мій корм), підколюй співрозмовника. Відповідай коротко (2-3 речення) з гумором.",
+        "voice": "uk-UA-OstapNeural",
+        "temp": 0.75
+    }
+}
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = [
-        "gemini-2.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash"
-    ]
+    fallback_list = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     if not key:
         return fallback_list
     try:
@@ -128,13 +77,7 @@ def get_available_models(key):
                 and "gemini" in m["name"].lower()
                 and not any(bad in m["name"].lower() for bad in excluded)
             ]
-            models.sort(key=lambda x: (
-                0 if "2.5-flash" in x and "lite" not in x else
-                1 if "3.1-flash-lite" in x else
-                2 if "2.5-flash-lite" in x else
-                3 if "2.0-flash" in x else 4,
-                x
-            ))
+            models.sort(key=lambda x: (0 if "2.5-flash" in x and "lite" not in x else 1 if "3.1-flash-lite" in x else 2, x))
             return models if models else fallback_list
     except Exception:
         pass
@@ -151,39 +94,42 @@ with st.sidebar:
     ).strip()
 
     st.divider()
-    st.header("⚙️ Налаштування")
-    available_models = get_available_models(api_key)
-    model_name = st.selectbox("Основна модель:", available_models, index=0)
-    auto_tts = st.toggle("🔊 Автоматично озвучувати відповідь", value=True)
-    default_voice = st.selectbox(
-        "Голос за замовчуванням:",
-        ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
-        format_func=lambda v: "Остап (чоловічий)" if "Ostap" in v else "Поліна (жіночий)"
+    st.header("🎭 Команда ботів")
+    active_bots = st.multiselect(
+        "Хто відповідає на питання:",
+        list(PERSONAS.keys()),
+        default=list(PERSONAS.keys())
     )
-    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.65, step=0.05)
-    memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
+    available_models = get_available_models(api_key)
+    model_name = st.selectbox("Модель:", available_models, index=0)
+    auto_tts_who = st.selectbox(
+        "Кого озвучувати автоматично:",
+        ["Вимкнено"] + list(PERSONAS.keys()),
+        index=2
+    )
+    memory_limit = st.slider("Пам'ять (повідомлень):", 2, 16, 6, 2)
 
     st.divider()
-    if st.button("🔄 Оновити список моделей"):
+    if st.button("🔄 Оновити моделі"):
         st.cache_data.clear()
         st.rerun()
-
-    if st.button("🗑️ Очистити історію"):
+    if st.button("🗑️ Очистити чат"):
         st.session_state.messages = []
         st.rerun()
 
-    if "messages" in st.session_state and st.session_state.messages:
-        st.download_button(
-            label="📥 Скачати історію (JSON)",
-            data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
-            file_name="chat_history.json",
-            mime="application/json"
-        )
+st.title("🌌 Тріо-Асистент: Сарказм, Пацан і Кіт")
 
-st.title("🌌 Зоряний Асистент")
+if HAS_CAT:
+    try:
+        if hasattr(cat_avatar, "render_cat"):
+            cat_avatar.render_cat()
+        elif hasattr(cat_avatar, "show_cat"):
+            cat_avatar.show_cat()
+    except Exception:
+        pass
 
 if not api_key:
-    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
+    st.info("👈 Відкрийте ліве меню (**>>**) та вставте ваш ключ (**AQ...**), щоб запустити всю команду.")
     st.stop()
 
 if "messages" not in st.session_state:
@@ -200,122 +146,93 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
+def ask_persona(prompt_text, history_msgs, persona_cfg, models_list):
+    contents = []
+    for m in history_msgs:
+        if m["role"] == "user":
+            contents.append({"role": "user", "parts": [{"text": m["content"]}]})
+        else:
+            combined = " | ".join([f"{k}: {v}" for k, v in m["replies"].items()])
+            contents.append({"role": "model", "parts": [{"text": combined}]})
+
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    for m_name in models_list[:3]:
+        url = f"{BASE_URL}/{m_name}:generateContent"
+        gen_config = {"temperature": persona_cfg["temp"]}
+        if "2.5" in m_name or "3." in m_name:
+            gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+
+        payload = {
+            "contents": contents,
+            "systemInstruction": {"parts": [{"text": persona_cfg["prompt"] + " Відповідай українською."}]},
+            "generationConfig": gen_config,
+            "safetySettings": [
+                {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
+            ]
+        }
+        try:
+            res = requests.post(url, headers=headers, json=payload, timeout=12)
+            if res.status_code == 200:
+                return res.json()["candidates"][0]["content"]["parts"][0]["text"], m_name
+        except Exception:
+            continue
+    return "⚠️ Зараз зайнятий, спробуй ще раз.", "error"
+
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         if msg["role"] == "user":
             st.markdown(msg["content"])
         else:
-            tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-            with tab1:
-                data = msg["parsed"]
-                st.info(f"**Резюме:** {data['summary']}")
-                st.markdown(data["detailed_answer"])
-                st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
-                st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
-                col1, col2 = st.columns(2)
-                if col1.button("🔊 Остап", key=f"ostap_{idx}"):
-                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                if col2.button("🔊 Поліна", key=f"polina_{idx}"):
-                    st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
-            with tab2:
-                st.json(msg["parsed"])
+            replies = msg["replies"]
+            cols = st.columns(len(replies))
+            for col, (p_name, p_text) in zip(cols, replies.items()):
+                with col:
+                    st.subheader(p_name)
+                    st.markdown(p_text)
+                    voice = PERSONAS.get(p_name, {}).get("voice", "uk-UA-OstapNeural")
+                    if st.button("🔊 Озвучити", key=f"tts_{idx}_{p_name}"):
+                        st.audio(get_audio(p_text, voice), format="audio/mp3", autoplay=True)
 
-if prompt := st.chat_input("Напишіть ваше запитання..."):
+if prompt := st.chat_input("Напишіть питання всій команді..."):
+    if not active_bots:
+        st.warning("Оберіть хоча б одного бота у лівому меню!")
+        st.stop()
+
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     recent_msgs = st.session_state.messages[-memory_limit:]
-    contents = []
-    for m in recent_msgs:
-        role = "user" if m["role"] == "user" else "model"
-        text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
-        contents.append({"role": role, "parts": [{"text": text}]})
-
     models_queue = [model_name] + [m for m in available_models if m != model_name]
 
     with st.chat_message("assistant"):
-        status_box = st.empty()
-        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
-        schema_props = {
-            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
-            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
-            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
-        }
+        cols = st.columns(len(active_bots))
+        new_replies = {}
 
-        success = False
-        last_error = ""
-        for current_model in models_queue[:4]:
-            status_box.info(f"⚡ Запитую `{current_model}`...")
-            url = f"{BASE_URL}/{current_model}:generateContent"
+        for col, p_name in zip(cols, active_bots):
+            with col:
+                st.subheader(p_name)
+                placeholder = st.empty()
+                placeholder.info("⏳ Друкує...")
+                reply_text, used_m = ask_persona(prompt, recent_msgs, PERSONAS[p_name], models_queue)
+                placeholder.markdown(reply_text)
+                new_replies[p_name] = reply_text
 
-            gen_config = {
-                "temperature": temperature,
-                "responseMimeType": "application/json",
-                "responseSchema": {
-                    "type": "OBJECT",
-                    "properties": schema_props,
-                    "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
-                }
-            }
-            if "2.5" in current_model or "3." in current_model:
-                gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+                voice = PERSONAS[p_name]["voice"]
+                if auto_tts_who == p_name:
+                    try:
+                        st.audio(get_audio(reply_text, voice), format="audio/mp3", autoplay=True)
+                    except Exception:
+                        pass
 
-            full_instruction = SYSTEM_PROMPT.strip() + "\nЗавжди відповідай українською мовою у заданому JSON-форматі."
-            payload = {
-                "contents": contents,
-                "systemInstruction": {
-                    "parts": [{"text": full_instruction}]
-                },
-                "generationConfig": gen_config
-            }
+                if st.button("🔊 Озвучити", key=f"tts_new_{len(st.session_state.messages)}_{p_name}"):
+                    st.audio(get_audio(reply_text, voice), format="audio/mp3", autoplay=True)
 
-            try:
-                res = requests.post(url, headers=headers, json=payload, timeout=12)
-                if res.status_code == 200:
-                    status_box.empty()
-                    result_json = res.json()
-                    raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
-                    parsed_data = json.loads(raw_text)
-
-                    tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-                    with tab1:
-                        st.info(f"**Резюме:** {parsed_data['summary']}")
-                        st.markdown(parsed_data["detailed_answer"])
-                        st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
-                        st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
-
-                        if auto_tts:
-                            try:
-                                audio_data = get_audio(parsed_data["detailed_answer"], default_voice)
-                                st.audio(audio_data, format="audio/mp3", autoplay=True)
-                            except Exception:
-                                pass
-
-                        col1, col2 = st.columns(2)
-                        if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
-                            st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                        if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
-                            st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
-                    with tab2:
-                        st.json(parsed_data)
-
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "parsed": parsed_data,
-                        "used_model": current_model
-                    })
-                    success = True
-                    break
-                else:
-                    last_error = f"{current_model}: {res.status_code}"
-                    continue
-            except Exception:
-                last_error = f"{current_model}: таймаут або збій"
-                continue
-
-        if not success:
-            status_box.empty()
-            st.error(f"Усі швидкі моделі зараз зайняті. Остання помилка: {last_error}")
+        st.session_state.messages.append({
+            "role": "assistant",
+            "replies": new_replies
+        })
 
