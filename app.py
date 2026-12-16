@@ -24,13 +24,10 @@ st.markdown(
         0%, 100% { opacity: 0.85; }
         50% { opacity: 0.15; }
     }
-
     .stApp {
         background: radial-gradient(ellipse at bottom, #0d1d31 0%, #060913 100%);
         background-attachment: fixed;
     }
-
-    /* Перший шар мерехтливих зірок і сузір'їв */
     .stApp::before {
         content: "";
         position: fixed;
@@ -38,7 +35,6 @@ st.markdown(
         pointer-events: none;
         z-index: 0;
         background-image:
-            /* Сузір'я Великої Ведмедиці / Кассіопеї (схематичні скупчення) */
             radial-gradient(2px 2px at 12% 18%, #ffffff, transparent),
             radial-gradient(2.5px 2.5px at 16% 21%, #cce0ff, transparent),
             radial-gradient(2px 2px at 20% 19%, #ffffff, transparent),
@@ -46,7 +42,6 @@ st.markdown(
             radial-gradient(2.5px 2.5px at 29% 23%, #ffe9c4, transparent),
             radial-gradient(2px 2px at 31% 29%, #ffffff, transparent),
             radial-gradient(2.5px 2.5px at 25% 30%, #cce0ff, transparent),
-            /* Розсип зірок */
             radial-gradient(1.5px 1.5px at 45% 12%, #ffffff, transparent),
             radial-gradient(2px 2px at 62% 15%, #cce0ff, transparent),
             radial-gradient(1.5px 1.5px at 78% 22%, #ffffff, transparent),
@@ -62,8 +57,6 @@ st.markdown(
         background-size: 100% 100%;
         animation: twinkleSlow 4.5s infinite ease-in-out;
     }
-
-    /* Другий шар зірок зі зміщеним ритмом мерехтіння */
     .stApp::after {
         content: "";
         position: fixed;
@@ -71,7 +64,6 @@ st.markdown(
         pointer-events: none;
         z-index: 0;
         background-image:
-            /* Сузір'я Оріона праворуч */
             radial-gradient(2.5px 2.5px at 74% 35%, #ffe9c4, transparent),
             radial-gradient(2px 2px at 81% 37%, #cce0ff, transparent),
             radial-gradient(1.5px 1.5px at 76% 43%, #ffffff, transparent),
@@ -79,7 +71,6 @@ st.markdown(
             radial-gradient(1.5px 1.5px at 80% 45%, #ffffff, transparent),
             radial-gradient(2.5px 2.5px at 73% 52%, #cce0ff, transparent),
             radial-gradient(2px 2px at 82% 51%, #ffffff, transparent),
-            /* Додаткові дрібні зірки */
             radial-gradient(1.5px 1.5px at 34% 14%, #ffffff, transparent),
             radial-gradient(2px 2px at 52% 28%, #cce0ff, transparent),
             radial-gradient(1.5px 1.5px at 66% 8%, #ffffff, transparent),
@@ -91,8 +82,6 @@ st.markdown(
         background-size: 100% 100%;
         animation: twinkleFast 3.2s infinite ease-in-out;
     }
-
-    /* Прозоріша верхня панель та бокове меню під стиль неба */
     header[data-testid="stHeader"] {
         background: rgba(6, 9, 19, 0.4) !important;
     }
@@ -119,11 +108,7 @@ def get_available_models(key):
     if not key:
         return fallback_list
     try:
-        r = requests.get(
-            BASE_URL,
-            headers={"x-goog-api-key": key},
-            timeout=10
-        )
+        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=10)
         if r.status_code == 200:
             models = [
                 m["name"].replace("models/", "")
@@ -137,7 +122,6 @@ def get_available_models(key):
     except Exception:
         pass
     return fallback_list
-
 with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
@@ -150,19 +134,9 @@ with st.sidebar:
     st.divider()
     st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
-    model_name = st.selectbox(
-        "Основна модель (при збої підстрахує інша):",
-        available_models,
-        index=0
-    )
-    temperature = st.slider(
-        "Температура (креативність):",
-        min_value=0.0, max_value=1.0, value=0.3, step=0.1
-    )
-    memory_limit = st.slider(
-        "Пам'ять (останніх повідомлень):",
-        min_value=2, max_value=20, value=10, step=2
-    )
+    model_name = st.selectbox("Основна модель (при збої підстрахує інша):", available_models, index=0)
+    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
+    memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
 
     st.divider()
     if st.button("🗑️ Очистити історію"):
@@ -233,10 +207,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
     with st.chat_message("assistant"):
         with st.spinner("Генерую відповідь..."):
-            headers = {
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key
-            }
+            headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
             payload = {
                 "contents": contents,
                 "systemInstruction": {
@@ -247,3 +218,56 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "responseMimeType": "application/json",
                     "responseSchema": {
                         "type": "OBJECT",
+                        "properties": {
+                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+                        },
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
+                    }
+                }
+            }
+
+            success = False
+            last_error = ""
+            for current_model in models_queue[:5]:
+                url = f"{BASE_URL}/{current_model}:generateContent"
+                try:
+                    res = requests.post(url, headers=headers, json=payload, timeout=45)
+                    if res.status_code == 200:
+                        result_json = res.json()
+                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed_data = json.loads(raw_text)
+
+                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                        with tab1:
+                            st.info(f"**Резюме:** {parsed_data['summary']}")
+                            st.markdown(parsed_data["detailed_answer"])
+                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            col1, col2 = st.columns(2)
+                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                        with tab2:
+                            st.json(parsed_data)
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "parsed": parsed_data,
+                            "used_model": current_model
+                        })
+                        success = True
+                        break
+                    else:
+                        last_error = f"{current_model}: {res.status_code}"
+                        continue
+                except Exception as e:
+                    last_error = f"{current_model}: {e}"
+                    continue
+
+            if not success:
+                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
+        
