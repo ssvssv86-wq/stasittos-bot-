@@ -4,6 +4,8 @@ import time
 import requests
 import streamlit as st
 from pydantic import BaseModel, Field
+import asyncio
+import edge_tts
 
 st.set_page_config(
     page_title="Gemini JSON Бот",
@@ -70,7 +72,7 @@ with st.sidebar:
         "Пам'ять (останніх повідомлень):",
         min_value=2, max_value=20, value=10, step=2
     )
-    
+
     st.divider()
     if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
@@ -93,7 +95,18 @@ if not api_key:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-for msg in st.session_state.messages:
+async def _generate_voice(text, voice):
+    communicate = edge_tts.Communicate(text, voice)
+    audio_bytes = b""
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            audio_bytes += chunk["data"]
+    return audio_bytes
+
+def get_audio(text, voice):
+    return asyncio.run(_generate_voice(text, voice))
+
+for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         if msg["role"] == "user":
             st.markdown(msg["content"])
@@ -105,6 +118,11 @@ for msg in st.session_state.messages:
                 st.markdown(data["detailed_answer"])
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
+                col1, col2 = st.columns(2)
+                if col1.button("🔊 Остап", key=f"ostap_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                if col2.button("🔊 Поліна", key=f"polina_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
             with tab2:
                 st.json(msg["parsed"])
 
@@ -131,9 +149,8 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-            "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
-        },
-                                      
+                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                },
                 "generationConfig": {
                     "temperature": temperature,
                     "responseMimeType": "application/json",
@@ -160,13 +177,18 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                         result_json = res.json()
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
-                        
+
                         tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
                         with tab1:
                             st.info(f"**Резюме:** {parsed_data['summary']}")
                             st.markdown(parsed_data["detailed_answer"])
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            col1, col2 = st.columns(2)
+                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
                         with tab2:
                             st.json(parsed_data)
 
@@ -186,3 +208,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
+
