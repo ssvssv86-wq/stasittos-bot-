@@ -105,43 +105,6 @@ class BotResponse(BaseModel):
 
 def get_available_models(key):
     return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
-    with st.sidebar:
-    st.header("🔑 Доступ")
-    api_key = st.text_input(
-        "Вставте GEMINI_API_KEY (AQ...):",
-        value=st.secrets.get("GEMINI_API_KEY", ""),
-        type="password",
-        placeholder="AQ.Ab8..."
-    ).strip()
-
-    st.divider()
-    st.header("🔊 Голос Кота")
-    voice_choice = st.selectbox(
-        "Автоозвучка відповідей:",
-        ["Остап (чоловічий)", "Поліна (жіночий)", "Вимкнено"],
-        index=0
-    )
-
-    st.divider()
-    st.header("⚙️ Налаштування")
-    available_models = get_available_models(api_key)
-    model_name = st.selectbox("Основна модель:", available_models, index=0)
-    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
-    memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
-
-    st.divider()
-    if st.button("🗑️ Очистити історію"):
-        st.session_state.messages = []
-        st.session_state.current_audio = None
-        st.rerun()
-
-    if "messages" in st.session_state and st.session_state.messages:
-        st.download_button(
-            label="📥 Скачати історію (JSON)",
-            data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
-            file_name="chat_history.json",
-            mime="application/json"
-        )
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -158,6 +121,43 @@ async def _generate_voice(text, voice):
 
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
+
+st.sidebar.header("🔑 Доступ")
+api_key = st.sidebar.text_input(
+    "Вставте GEMINI_API_KEY (AQ...):",
+    value=st.secrets.get("GEMINI_API_KEY", ""),
+    type="password",
+    placeholder="AQ.Ab8..."
+).strip()
+
+st.sidebar.divider()
+st.sidebar.header("🔊 Голос Кота")
+voice_choice = st.sidebar.selectbox(
+    "Автоозвучка відповідей:",
+    ["Остап (чоловічий)", "Поліна (жіночий)", "Вимкнено"],
+    index=0
+)
+
+st.sidebar.divider()
+st.sidebar.header("⚙️ Налаштування")
+available_models = get_available_models(api_key)
+model_name = st.sidebar.selectbox("Основна модель:", available_models, index=0)
+temperature = st.sidebar.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.3, step=0.1)
+memory_limit = st.sidebar.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
+
+st.sidebar.divider()
+if st.sidebar.button("🗑️ Очистити історію"):
+    st.session_state.messages = []
+    st.session_state.current_audio = None
+    st.rerun()
+
+if st.session_state.messages:
+    st.sidebar.download_button(
+        label="📥 Скачати історію (JSON)",
+        data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
+        file_name="chat_history.json",
+        mime="application/json"
+    )
 
 cat_placeholder = st.empty()
 with cat_placeholder.container():
