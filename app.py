@@ -93,7 +93,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-BASE_HOST = "generativelanguage" + ".googleapis.com"
+BASE_HOST = "https://googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
 class BotResponse(BaseModel):
@@ -104,20 +104,34 @@ class BotResponse(BaseModel):
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    fallback_list = [
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash"
+    ]
     if not key:
         return fallback_list
     try:
         r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=10)
         if r.status_code == 200:
+            excluded = ("embedding", "image", "banana", "audio", "tts", "vision", "veo", "imagen")
             models = [
                 m["name"].replace("models/", "")
                 for m in r.json().get("models", [])
                 if "generateContent" in m.get("supportedGenerationMethods", [])
-                and "gemini" in m["name"]
-                and "embedding" not in m["name"]
+                and "gemini" in m["name"].lower()
+                and not any(bad in m["name"].lower() for bad in excluded)
             ]
-            models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
+            models.sort(key=lambda x: (
+                0 if "3.5-flash" in x and "lite" not in x else
+                1 if "3.5-flash-lite" in x else
+                2 if "2.5-flash" in x and "lite" not in x else
+                3 if "2.5-flash-lite" in x else
+                4 if "flash" in x else 5,
+                x
+            ))
             return models if models else fallback_list
     except Exception:
         pass
@@ -140,6 +154,10 @@ with st.sidebar:
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=10, step=2)
 
     st.divider()
+    if st.button("🔄 Оновити список моделей"):
+        st.cache_data.clear()
+        st.rerun()
+
     if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
         st.rerun()
@@ -218,57 +236,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                     "temperature": temperature,
                     "responseMimeType": "application/json",
                     "responseSchema": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
-                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
-                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
-                        },
-                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
-                    }
-                }
-            }
-
-            success = False
-            last_error = ""
-            for current_model in models_queue[:5]:
-                url = f"{BASE_URL}/{current_model}:generateContent"
-                try:
-                    res = requests.post(url, headers=headers, json=payload, timeout=45)
-                    if res.status_code == 200:
-                        result_json = res.json()
-                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
-                        parsed_data = json.loads(raw_text)
-
-                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
-                        with tab1:
-                            st.info(f"**Резюме:** {parsed_data['summary']}")
-                            st.markdown(parsed_data["detailed_answer"])
-                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
-                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
-                            col1, col2 = st.columns(2)
-                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
-                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
-                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
-                        with tab2:
-                            st.json(parsed_data)
-
-                        st.session_state.messages.append({
-                            "role": "assistant",
-                            "parsed": parsed_data,
-                            "used_model": current_model
-                        })
-                        success = True
-                        break
-                    else:
-                        last_error = f"{current_model}: {res.status_code}"
-                        continue
-                except Exception as e:
-                    last_error = f"{current_model}: {e}"
-                    continue
-
-            if not success:
-                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
 
