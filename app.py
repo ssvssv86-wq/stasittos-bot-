@@ -271,14 +271,12 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
-def generate_image_bytes(en_prompt):
+IMG_HOST = "image." + "pollinations.ai"
+
+def build_image_url(en_prompt):
     encoded = urllib.parse.quote(en_prompt)
     seed = random.randint(1, 999999)
-    img_url = f"https://pollinations.ai{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
-    r = requests.get(img_url, timeout=30)
-    if r.status_code == 200 and r.content:
-        return r.content
-    return None
+    return f"https://{IMG_HOST}/prompt/{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
 
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
@@ -290,15 +288,9 @@ for idx, msg in enumerate(st.session_state.messages):
                 data = msg["parsed"]
                 st.info(f"**Резюме:** {data['summary']}")
                 st.markdown(data["detailed_answer"])
-                if msg.get("image_bytes"):
-                    st.image(msg["image_bytes"], use_container_width=True)
-                    st.download_button(
-                        "📥 Скачати картинку",
-                        data=msg["image_bytes"],
-                        file_name=f"star_bot_{idx}.jpg",
-                        mime="image/jpeg",
-                        key=f"dl_img_{idx}"
-                    )
+                if msg.get("image_url"):
+                    st.image(msg["image_url"], use_container_width=True)
+                    st.markdown(f"[📥 Відкрити / Скачати картинку у повній якості]({msg['image_url']})")
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
                 col1, col2 = st.columns(2)
@@ -363,28 +355,18 @@ if prompt := st.chat_input("Напишіть питання або «Намал�
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
                         
-                        img_bytes = None
+                        img_url = None
                         en_prompt = parsed_data.get("image_prompt_en", "").strip()
                         if en_prompt:
-                            with st.spinner("🎨 Малюю шедевр..."):
-                                try:
-                                    img_bytes = generate_image_bytes(en_prompt)
-                                except Exception:
-                                    pass
+                            img_url = build_image_url(en_prompt)
 
                         tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
                         with tab1:
                             st.info(f"**Резюме:** {parsed_data['summary']}")
                             st.markdown(parsed_data["detailed_answer"])
-                            if img_bytes:
-                                st.image(img_bytes, use_container_width=True)
-                                st.download_button(
-                                    "📥 Скачати картинку",
-                                    data=img_bytes,
-                                    file_name=f"star_bot_{len(st.session_state.messages)}.jpg",
-                                    mime="image/jpeg",
-                                    key=f"dl_new_{len(st.session_state.messages)}"
-                                )
+                            if img_url:
+                                st.image(img_url, use_container_width=True)
+                                st.markdown(f"[📥 Відкрити / Скачати картинку у повній якості]({img_url})")
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
                             
@@ -407,7 +389,7 @@ if prompt := st.chat_input("Напишіть питання або «Намал�
                             "role": "assistant",
                             "parsed": parsed_data,
                             "used_model": current_model,
-                            "image_bytes": img_bytes
+                            "image_url": img_url
                         })
                         success = True
                         break
