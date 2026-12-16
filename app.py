@@ -136,7 +136,7 @@ def get_available_models(key):
     return fallback_list
 
     with st.sidebar:
-    st.header("🔑 Доступ")
+        st.header("🔑 Доступ")
     api_key = st.text_input(
         "Вставте GEMINI_API_KEY (AQ...):",
         value=st.secrets.get("GEMINI_API_KEY", ""),
