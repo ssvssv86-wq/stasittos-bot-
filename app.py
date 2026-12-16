@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 import asyncio
 import edge_tts
 
-
 st.set_page_config(
     page_title="Gemini JSON Бот",
     page_icon="🤖",
@@ -25,29 +24,31 @@ class BotResponse(BaseModel):
 
 @st.cache_data(ttl=3600)
 def get_available_models(key):
-    fallback_list = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    fallback_list = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
     if not key:
         return fallback_list
     try:
         r = requests.get(
             BASE_URL,
             headers={"x-goog-api-key": key},
-            timeout=10
+            timeout=8
         )
         if r.status_code == 200:
+            excluded = ("embedding", "image", "banana", "audio", "tts", "vision", "veo", "imagen", "pro", "exp", "preview", "thinking")
             models = [
                 m["name"].replace("models/", "")
                 for m in r.json().get("models", [])
                 if "generateContent" in m.get("supportedGenerationMethods", [])
-                and "gemini" in m["name"]
-                and "embedding" not in m["name"]
+                and "gemini" in m["name"].lower()
+                and not any(bad in m["name"].lower() for bad in excluded)
             ]
-            models.sort(key=lambda x: (0 if "flash" in x else 1, x), reverse=True)
+            models.sort(key=lambda x: (0 if "3.1-flash-lite" in x else 1 if "2.5-flash-lite" in x else 2 if "2.5-flash" in x else 3, x))
             return models if models else fallback_list
     except Exception:
         pass
     return fallback_list
 
+api_key = ""
 with st.sidebar:
     st.header("🔑 Доступ")
     api_key = st.text_input(
@@ -75,6 +76,10 @@ with st.sidebar:
     )
     
     st.divider()
+    if st.button("🔄 Оновити моделі"):
+        st.cache_data.clear()
+        st.rerun()
+
     if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
         st.rerun()
@@ -95,6 +100,7 @@ if not api_key:
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+
 async def _generate_voice(text, voice):
     communicate = edge_tts.Communicate(text, voice)
     audio_bytes = b""
@@ -105,8 +111,8 @@ async def _generate_voice(text, voice):
 
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
-    
-for msg in st.session_state.messages:
+
+for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         if msg["role"] == "user":
             st.markdown(msg["content"])
@@ -118,6 +124,11 @@ for msg in st.session_state.messages:
                 st.markdown(data["detailed_answer"])
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
+                col1, col2 = st.columns(2)
+                if col1.button("🔊 Остап", key=f"ostap_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                if col2.button("🔊 Поліна", key=f"polina_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
             with tab2:
                 st.json(msg["parsed"])
 
@@ -141,23 +152,23 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                 "Content-Type": "application/json",
                 "x-goog-api-key": api_key
             }
+            schema_props = {
+                "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
+            }
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-            "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
-        },
-                                      
+                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                },
                 "generationConfig": {
                     "temperature": temperature,
                     "responseMimeType": "application/json",
                     "responseSchema": {
                         "type": "OBJECT",
-                        "properties": {
-                            "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
-                            "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
-                            "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
-                            "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"}
-                        },
+                        "properties": schema_props,
                         "required": ["summary", "detailed_answer", "key_terms", "confidence_score"]
                     }
                 }
@@ -165,10 +176,10 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             success = False
             last_error = ""
-            for current_model in models_queue[:5]:
+            for current_model in models_queue[:4]:
                 url = f"{BASE_URL}/{current_model}:generateContent"
                 try:
-                    res = requests.post(url, headers=headers, json=payload, timeout=45)
+                    res = requests.post(url, headers=headers, json=payload, timeout=12)
                     if res.status_code == 200:
                         result_json = res.json()
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
@@ -180,6 +191,11 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                             st.markdown(parsed_data["detailed_answer"])
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            col1, col2 = st.columns(2)
+                            if col1.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
                         with tab2:
                             st.json(parsed_data)
 
@@ -199,3 +215,4 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
             if not success:
                 st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
+
