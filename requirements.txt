@@ -1,4 +1,4 @@
 streamlit
 google-genai
 pydantic
-edge-tts.
+edge-tts
