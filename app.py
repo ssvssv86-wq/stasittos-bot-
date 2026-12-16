@@ -100,7 +100,6 @@ SYSTEM_PROMPT = """
 Ти — саркастичний та неформальний співрозмовник. 
 Відповідай коротко, з гумором, використовуй сленг та розмовні вирази. 
 Уникай офіційного та роботоподібного стилю.
-Завжди відповідай українською мовою у заданому JSON-форматі.
 """
 
 class BotResponse(BaseModel):
@@ -162,7 +161,7 @@ with st.sidebar:
         ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
         format_func=lambda v: "Остап (чоловічий)" if "Ostap" in v else "Поліна (жіночий)"
     )
-    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.85, step=0.05)
+    temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.5, step=0.05)
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
 
     st.divider()
@@ -264,18 +263,13 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             if "2.5" in current_model or "3." in current_model:
                 gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
+            full_instruction = SYSTEM_PROMPT.strip() + "\nЗавжди відповідай українською мовою у заданому JSON-форматі."
             payload = {
                 "contents": contents,
                 "systemInstruction": {
-                    "parts": [{"text": SYSTEM_PROMPT.strip()}]
+                    "parts": [{"text": full_instruction}]
                 },
-                "generationConfig": gen_config,
-                "safetySettings": [
-                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
-                ]
+                "generationConfig": gen_config
             }
 
             try:
