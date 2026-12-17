@@ -93,7 +93,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-BASE_HOST = "generativelanguage" + ".googleapis.com"
+BASE_HOST = "https://googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
 class BotResponse(BaseModel):
@@ -105,7 +105,6 @@ class BotResponse(BaseModel):
 @st.cache_data(ttl=3600)
 def get_available_models(key):
     fallback_list = [
-        "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
         "gemini-2.0-flash"
@@ -113,7 +112,7 @@ def get_available_models(key):
     if not key:
         return fallback_list
     try:
-        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=8)
+        r = requests.get(BASE_URL, headers={"x-goog-api-key": key}, timeout=10)
         if r.status_code == 200:
             excluded = ("embedding", "image", "banana", "audio", "tts", "vision", "veo", "imagen", "pro", "exp", "preview", "thinking")
             models = [
@@ -124,10 +123,9 @@ def get_available_models(key):
                 and not any(bad in m["name"].lower() for bad in excluded)
             ]
             models.sort(key=lambda x: (
-                0 if "3.1-flash-lite" in x else
-                1 if "2.5-flash" in x and "lite" not in x else
-                2 if "2.5-flash-lite" in x else
-                3 if "2.0-flash" in x else 4,
+                0 if "2.5-flash" in x and "lite" not in x else
+                1 if "2.5-flash-lite" in x else
+                2 if "2.0-flash" in x else 3,
                 x
             ))
             return models if models else fallback_list
@@ -144,7 +142,6 @@ with st.sidebar:
         type="password",
         placeholder="AQ.Ab8..."
     ).strip()
-
     st.divider()
     st.header("⚙️ Налаштування")
     available_models = get_available_models(api_key)
@@ -157,16 +154,13 @@ with st.sidebar:
     )
     temperature = st.slider("Температура (креативність):", min_value=0.0, max_value=1.0, value=0.85, step=0.05)
     memory_limit = st.slider("Пам'ять (останніх повідомлень):", min_value=2, max_value=20, value=8, step=2)
-
     st.divider()
     if st.button("🔄 Оновити список моделей"):
         st.cache_data.clear()
         st.rerun()
-
     if st.button("🗑️ Очистити історію"):
         st.session_state.messages = []
         st.rerun()
-
     if "messages" in st.session_state and st.session_state.messages:
         st.download_button(
             label="📥 Скачати історію (JSON)",
@@ -241,10 +235,10 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
 
         success = False
         last_error = ""
+
         for current_model in models_queue[:4]:
             status_box.info(f"⚡ Запитую `{current_model}`...")
             url = f"{BASE_URL}/{current_model}:generateContent"
-
             gen_config = {
                 "temperature": temperature,
                 "responseMimeType": "application/json",
@@ -272,7 +266,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
             }
 
             try:
-                res = requests.post(url, headers=headers, json=payload, timeout=12)
+                res = requests.post(url, headers=headers, json=payload, timeout=30)
                 if res.status_code == 200:
                     status_box.empty()
                     result_json = res.json()
@@ -298,6 +292,7 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                             st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
                         if col2.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
                             st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+
                     with tab2:
                         st.json(parsed_data)
 
@@ -311,10 +306,11 @@ if prompt := st.chat_input("Напишіть ваше запитання..."):
                 else:
                     last_error = f"{current_model}: {res.status_code}"
                     continue
-            except Exception:
-                last_error = f"{current_model}: таймаут або збій"
+            except Exception as e:
+                last_error = f"{current_model}: {str(e)[:40]}"
                 continue
 
         if not success:
             status_box.empty()
             st.error(f"Усі швидкі моделі зараз зайняті. Остання помилка: {last_error}")
+
