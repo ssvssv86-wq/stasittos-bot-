@@ -161,7 +161,7 @@ with st.sidebar:
         "Пам'ять (останніх повідомлень):",
         min_value=2, max_value=20, value=10, step=2
     )
-
+    
     st.divider()
     if st.button("🔄 Оновити моделі"):
         st.cache_data.clear()
@@ -264,4 +264,225 @@ if "messages" not in st.session_state:
 
 async def _generate_voice(text, voice):
     communicate = edge_tts.Communicate(text, voice)
+    audio_bytes = b""
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            audio_bytes += chunk["data"]
+    return audio_bytes
+
+def get_audio(text, voice):
+    return asyncio.run(_generate_voice(text, voice))
+
+def fetch_pollinations_image(en_prompt):
+    encoded = urllib.parse.quote(en_prompt)
+    seed = random.randint(1, 999999)
+    hf_token = st.secrets.get("HF_TOKEN", "").strip()
+    errors = []
+
+    if hf_token:
+        hf_host = "router." + "huggingface.co"
+        hf_headers = {"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"}
+        hf_endpoints = [
+            (f"https://{hf_host}/hf-inference/models/black-forest-labs/FLUX.1-schnell", {"inputs": en_prompt}),
+            (f"https://{hf_host}/fal-ai/fal-ai/flux/schnell", {"prompt": en_prompt}),
+            (f"https://{hf_host}/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0", {"inputs": en_prompt})
+        ]
+        for hf_url, hf_payload in hf_endpoints:
+            try:
+                r_hf = requests.post(hf_url, headers=hf_headers, json=hf_payload, timeout=35)
+                if r_hf.status_code == 200:
+                    ctype = r_hf.headers.get("content-type", "")
+                    if ctype.startswith("image/"):
+                        return r_hf.content, None
+                    data = r_hf.json()
+                    if "images" in data and data["images"]:
+                        img_res = requests.get(data["images"][0]["url"], timeout=20)
+                        if img_res.status_code == 200:
+                            return img_res.content, None
+                errors.append(f"HF {r_hf.status_code}")
+            except Exception as e:
+                errors.append(f"HF err: {e}")
+
+    pub_host = "image." + "pollinations.ai"
+    for model in ["flux", "turbo"]:
+        try:
+            url = f"https://{pub_host}/prompt/{encoded}?model={model}&width=1024&height=1024&seed={seed}&nologo=true"
+            r = requests.get(url, timeout=20)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
+                return r.content, None
+            errors.append(f"Poll({model}) {r.status_code}")
+        except Exception:
+            errors.append(f"Poll({model}) timeout")
+
+    try:
+        horde_host = "aihorde." + "net"
+        horde_headers = {"apikey": "0000000000", "Client-Agent": "ZoryanyBot:1.0:user"}
+        horde_payload = {
+            "prompt": en_prompt,
+            "params": {"width": 512, "height": 512, "steps": 20}
+        }
+        r_req = requests.post(f"https://{horde_host}/api/v2/generate/async", headers=horde_headers, json=horde_payload, timeout=15)
+        if r_req.status_code == 202:
+            req_id = r_req.json()["id"]
+            for _ in range(18):
+                time.sleep(2.5)
+                r_chk = requests.get(f"https://{horde_host}/api/v2/generate/status/{req_id}", headers=horde_headers, timeout=10)
+                if r_chk.status_code == 200 and r_chk.json().get("done"):
+                    gens = r_chk.json().get("generations", [])
+                    if gens:
+                        img_val = gens[0]["img"]
+                        if img_val.startswith("http"):
+                            img_dl = requests.get(img_val, timeout=15)
+                            if img_dl.status_code == 200:
+                                return img_dl.content, None
+                        else:
+                            return base64.b64decode(img_val), None
+                    break
+        errors.append(f"Horde {r_req.status_code}")
+    except Exception as e:
+        errors.append(f"Horde err: {e}")
+
+    return None, " | ".join(errors)
+
+for idx, msg in enumerate(st.session_state.messages):
+    with st.chat_message(msg["role"]):
+        if msg["role"] == "user":
+            st.markdown(msg["content"])
+        else:
+            tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+            with tab1:
+                data = msg["parsed"]
+                st.info(f"**Резюме:** {data['summary']}")
+                st.markdown(data["detailed_answer"])
+                if msg.get("image_bytes"):
+                    st.image(msg["image_bytes"], use_container_width=True)
+                    st.download_button(
+                        label="📥 Скачати картинку у повній якості",
+                        data=msg["image_bytes"],
+                        file_name=f"zoryany_art_{idx}.jpg",
+                        mime="image/jpeg",
+                        key=f"dl_img_{idx}"
+                    )
+                st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
+                st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
+                col1, col2 = st.columns(2)
+                if col1.button("🔊 Поліна", key=f"polina_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                if col2.button("🔊 Остап", key=f"ostap_{idx}"):
+                    st.audio(get_audio(data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+            with tab2:
+                st.json(msg["parsed"])
+
+if prompt := st.chat_input("Напишіть питання або «Намалюй...»"):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    recent_msgs = st.session_state.messages[-memory_limit:]
+    contents = []
+    for m in recent_msgs:
+        role = "user" if m["role"] == "user" else "model"
+        text = m["content"] if m["role"] == "user" else json.dumps(m["parsed"], ensure_ascii=False)
+        contents.append({"role": role, "parts": [{"text": text}]})
+
+    models_queue = [model_name] + [m for m in available_models if m != model_name]
+
+    with st.chat_message("assistant"):
+        with st.spinner("Генерую відповідь..."):
+            headers = {
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key
+            }
+            schema_props = {
+                "summary": {"type": "STRING", "description": "Коротке резюме відповіді (1-2 речення)"},
+                "detailed_answer": {"type": "STRING", "description": "Детальна, розгорнута відповідь на запит"},
+                "key_terms": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Список ключових термінів або тез"},
+                "confidence_score": {"type": "INTEGER", "description": "Оцінка впевненості у відповіді від 1 до 10"},
+                "image_prompt_en": {"type": "STRING", "description": "Детальний промпт англійською мовою для генерації зображення, якщо користувач просить намалювати/згенерувати картинку/фото/арт, інакше порожній рядок"}
+            }
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+                    "parts": [{"text": "Ти — неформальний, зухвалий та саркастичний співрозмовник, який ТАКОЖ вміє малювати картинки. Спілкуйся максимально просто, з гумором та використовуй розмовний сленг. Якщо користувач просить щось намалювати, згенерувати картинку, фото чи арт — не відмовляйся, а з гумором прокоментуй шедевр у detailed_answer і заповни поле image_prompt_en детальним описом картинки англійською мовою. Завжди відповідай українською мовою у заданому JSON-форматі."}]
+                },
+                "generationConfig": {
+                    "temperature": temperature,
+                    "responseMimeType": "application/json",
+                    "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": schema_props,
+                        "required": ["summary", "detailed_answer", "key_terms", "confidence_score", "image_prompt_en"]
+                    }
+                }
+            }
+
+            success = False
+            last_error = ""
+            for current_model in models_queue[:4]:
+                url = f"{BASE_URL}/{current_model}:generateContent"
+                try:
+                    res = requests.post(url, headers=headers, json=payload, timeout=12)
+                    if res.status_code == 200:
+                        result_json = res.json()
+                        raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed_data = json.loads(raw_text)
+                        
+                        img_bytes = None
+                        img_error = None
+                        en_prompt = parsed_data.get("image_prompt_en", "").strip()
+                        if en_prompt:
+                            with st.spinner("Малюю шедевр..."):
+                                img_bytes, img_error = fetch_pollinations_image(en_prompt)
+
+                        tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
+                        with tab1:
+                            st.info(f"**Резюме:** {parsed_data['summary']}")
+                            st.markdown(parsed_data["detailed_answer"])
+                            if img_bytes:
+                                st.image(img_bytes, use_container_width=True)
+                                st.download_button(
+                                    label="📥 Скачати картинку у повній якості",
+                                    data=img_bytes,
+                                    file_name=f"zoryany_art_{len(st.session_state.messages)}.jpg",
+                                    mime="image/jpeg",
+                                    key=f"dl_img_new_{len(st.session_state.messages)}"
+                                )
+                            elif img_error:
+                                st.warning(f"Не вдалося згенерувати картинку: {img_error}")
+
+                            st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
+                            st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
+                            
+                            if auto_tts:
+                                try:
+                                    audio_data = get_audio(parsed_data["detailed_answer"], default_voice)
+                                    st.audio(audio_data, format="audio/mp3", autoplay=True)
+                                except Exception:
+                                    pass
+
+                            col1, col2 = st.columns(2)
+                            if col1.button("🔊 Поліна", key=f"polina_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-PolinaNeural"), format="audio/mp3", autoplay=True)
+                            if col2.button("🔊 Остап", key=f"ostap_new_{len(st.session_state.messages)}"):
+                                st.audio(get_audio(parsed_data["detailed_answer"], "uk-UA-OstapNeural"), format="audio/mp3", autoplay=True)
+                        with tab2:
+                            st.json(parsed_data)
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "parsed": parsed_data,
+                            "used_model": current_model,
+                            "image_bytes": img_bytes
+                        })
+                        success = True
+                        break
+                    else:
+                        last_error = f"{current_model}: {res.status_code}"
+                        continue
+                except Exception as e:
+                    last_error = f"{current_model}: {e}"
+                    continue
+
+            if not success:
+                st.error(f"Усі резервні моделі зараз зайняті. Остання помилка: {last_error}")
 
