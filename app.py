@@ -171,9 +171,10 @@ with st.sidebar:
         st.rerun()
 
     if "messages" in st.session_state and st.session_state.messages:
+        export_msgs = [{k: v for k, v in m.items() if k != "image_bytes"} for m in st.session_state.messages]
         st.download_button(
             label="📥 Скачати історію (JSON)",
-            data=json.dumps(st.session_state.messages, ensure_ascii=False, indent=2),
+            data=json.dumps(export_msgs, ensure_ascii=False, indent=2),
             file_name="chat_history.json",
             mime="application/json"
         )
@@ -271,12 +272,25 @@ async def _generate_voice(text, voice):
 def get_audio(text, voice):
     return asyncio.run(_generate_voice(text, voice))
 
-IMG_HOST = "image." + "pollinations.ai"
-
-def build_image_url(en_prompt):
+def fetch_pollinations_image(en_prompt):
     encoded = urllib.parse.quote(en_prompt)
     seed = random.randint(1, 999999)
-    return f"https://{IMG_HOST}/prompt/{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
+    poll_key = st.secrets.get("POLLINATIONS_API_KEY", "").strip()
+    
+    if poll_key:
+        url = f"https://pollinations.ai{encoded}?model=flux&width=1024&height=1024&seed={seed}&nologo=true"
+        headers = {"Authorization": f"Bearer {poll_key}"}
+    else:
+        url = f"https://pollinations.ai{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
+        headers = {}
+        
+    try:
+        r = requests.get(url, headers=headers, timeout=45)
+        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
+            return r.content, None
+        return None, f"Помилка сервера зображень: HTTP {r.status_code}"
+    except Exception as e:
+        return None, f"Помилка з'єднання під час генерації картинки: {e}"
 
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
@@ -288,9 +302,15 @@ for idx, msg in enumerate(st.session_state.messages):
                 data = msg["parsed"]
                 st.info(f"**Резюме:** {data['summary']}")
                 st.markdown(data["detailed_answer"])
-                if msg.get("image_url"):
-                    st.image(msg["image_url"], use_container_width=True)
-                    st.markdown(f"[📥 Відкрити / Скачати картинку у повній якості]({msg['image_url']})")
+                if msg.get("image_bytes"):
+                    st.image(msg["image_bytes"], use_container_width=True)
+                    st.download_button(
+                        label="📥 Скачати картинку у повній якості",
+                        data=msg["image_bytes"],
+                        file_name=f"zoryany_art_{idx}.jpg",
+                        mime="image/jpeg",
+                        key=f"dl_img_{idx}"
+                    )
                 st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in data["key_terms"]]))
                 st.caption(f"Впевненість моделі: {data['confidence_score']}/10 | Модель: {msg.get('used_model', 'Gemini')}")
                 col1, col2 = st.columns(2)
@@ -355,18 +375,29 @@ if prompt := st.chat_input("Напишіть питання або «Намал�
                         raw_text = result_json["candidates"][0]["content"]["parts"][0]["text"]
                         parsed_data = json.loads(raw_text)
                         
-                        img_url = None
+                        img_bytes = None
+                        img_error = None
                         en_prompt = parsed_data.get("image_prompt_en", "").strip()
                         if en_prompt:
-                            img_url = build_image_url(en_prompt)
+                            with st.spinner("Малюю шедевр..."):
+                                img_bytes, img_error = fetch_pollinations_image(en_prompt)
 
                         tab1, tab2 = st.tabs(["📝 Відповідь", "💻 Чистий JSON"])
                         with tab1:
                             st.info(f"**Резюме:** {parsed_data['summary']}")
                             st.markdown(parsed_data["detailed_answer"])
-                            if img_url:
-                                st.image(img_url, use_container_width=True)
-                                st.markdown(f"[📥 Відкрити / Скачати картинку у повній якості]({img_url})")
+                            if img_bytes:
+                                st.image(img_bytes, use_container_width=True)
+                                st.download_button(
+                                    label="📥 Скачати картинку у повній якості",
+                                    data=img_bytes,
+                                    file_name=f"zoryany_art_{len(st.session_state.messages)}.jpg",
+                                    mime="image/jpeg",
+                                    key=f"dl_img_new_{len(st.session_state.messages)}"
+                                )
+                            elif img_error:
+                                st.warning(f"Не вдалося згенерувати картинку: {img_error}")
+
                             st.markdown("**Ключові тези:** " + ", ".join([f"`{t}`" for t in parsed_data["key_terms"]]))
                             st.caption(f"Впевненість моделі: {parsed_data['confidence_score']}/10 | Модель: {current_model}")
                             
@@ -389,7 +420,7 @@ if prompt := st.chat_input("Напишіть питання або «Намал�
                             "role": "assistant",
                             "parsed": parsed_data,
                             "used_model": current_model,
-                            "image_url": img_url
+                            "image_bytes": img_bytes
                         })
                         success = True
                         break
