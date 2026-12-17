@@ -8,8 +8,8 @@ import asyncio
 import edge_tts
 
 st.set_page_config(
-    page_title="Зоряний Бот",
-    page_icon="🌌",
+    page_title="Пацанчик",
+    page_icon="🔥",
     layout="wide"
 )
 
@@ -135,15 +135,18 @@ def get_available_models(key):
         pass
     return fallback_list
 
-api_key = ""
+saved_key = st.secrets.get("GEMINI_API_KEY", "").strip()
 with st.sidebar:
     st.header("🔑 Доступ")
-    api_key = st.text_input(
-        "Вставте GEMINI_API_KEY (AQ...):",
-        value=st.secrets.get("GEMINI_API_KEY", ""),
-        type="password",
-        placeholder="AQ.Ab8..."
-    ).strip()
+    if saved_key:
+        api_key = saved_key
+        st.success("✅ Ключ підключено з Secrets")
+    else:
+        api_key = st.text_input(
+            "Вставте GEMINI_API_KEY (AQ...):",
+            type="password",
+            placeholder="AQ.Ab8..."
+        ).strip()
 
     st.divider()
     st.header("⚙️ Налаштування")
@@ -175,10 +178,10 @@ with st.sidebar:
             mime="application/json"
         )
 
-st.title("🌌 Зоряний Асистент")
+st.title("🔥 Пацанчик")
 
 if not api_key:
-    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ (**AQ...**), щоб почати чат.")
+    st.info("👈 Натисніть стрілку **>>** у верхньому лівому куті екрана та вставте ваш ключ, або додайте його в Secrets.")
     st.stop()
 
 if "messages" not in st.session_state:
