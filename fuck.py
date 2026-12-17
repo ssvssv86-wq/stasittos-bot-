@@ -83,8 +83,8 @@ st.markdown(
         animation: twinkleFast 3.2s infinite ease-in-out;
     }
     header[data-testid="stHeader"] {
-        background: rgba(6, 9, 19, 0.4) !important;
-    }
+    BASE_URL = "https://googleapis.com"
+
     section[data-testid="stSidebar"] {
         background-color: rgba(10, 17, 34, 0.88) !important;
     }
