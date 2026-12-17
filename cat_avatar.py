@@ -172,4 +172,3 @@ def render_talking_cat(audio_bytes=None):
     </script>
     """
     components.html(html_code, height=260)
-    
