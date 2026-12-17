@@ -277,22 +277,28 @@ def fetch_pollinations_image(en_prompt):
     seed = random.randint(1, 999999)
     poll_key = st.secrets.get("POLLINATIONS_API_KEY", "").strip()
     
+    attempts = []
     if poll_key:
-        host = "gen." + "pollinations.ai"
-        url = f"https://{host}/image/{encoded}?model=flux&width=1024&height=1024&seed={seed}&nologo=true"
-        headers = {"Authorization": f"Bearer {poll_key}"}
-    else:
-        host = "image." + "pollinations.ai"
-        url = f"https://{host}/prompt/{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
-        headers = {}
-        
-    try:
-        r = requests.get(url, headers=headers, timeout=45)
-        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
-            return r.content, None
-        return None, f"Помилка сервера зображень: HTTP {r.status_code}"
-    except Exception as e:
-        return None, f"Помилка з'єднання під час генерації картинки: {e}"
+        gen_host = "gen." + "pollinations.ai"
+        headers_auth = {"Authorization": f"Bearer {poll_key}"}
+        attempts.append((f"https://{gen_host}/image/{encoded}?model=flux&width=1024&height=1024&seed={seed}&nologo=true", headers_auth))
+        attempts.append((f"https://{gen_host}/image/{encoded}?model=turbo&width=1024&height=1024&seed={seed}&nologo=true", headers_auth))
+    
+    pub_host = "image." + "pollinations.ai"
+    attempts.append((f"https://{pub_host}/prompt/{encoded}?model=turbo&width=1024&height=1024&seed={seed}&nologo=true", {}))
+    
+    last_err = "Сервер тимчасово недоступний"
+    for url, headers in attempts:
+        try:
+            r = requests.get(url, headers=headers, timeout=45)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
+                return r.content, None
+            last_err = f"HTTP {r.status_code}"
+            time.sleep(1.5)
+        except Exception as e:
+            last_err = str(e)
+            
+    return None, f"Усі сервери генерації зараз перевантажені ({last_err}). Спробуйте через хвилину."
 
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
