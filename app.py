@@ -276,6 +276,7 @@ def fetch_pollinations_image(en_prompt):
     encoded = urllib.parse.quote(en_prompt)
     seed = random.randint(1, 999999)
     poll_key = st.secrets.get("POLLINATIONS_API_KEY", "").strip()
+    hf_token = st.secrets.get("HF_TOKEN", "").strip()
     
     attempts = []
     if poll_key:
@@ -287,18 +288,29 @@ def fetch_pollinations_image(en_prompt):
     pub_host = "image." + "pollinations.ai"
     attempts.append((f"https://{pub_host}/prompt/{encoded}?model=turbo&width=1024&height=1024&seed={seed}&nologo=true", {}))
     
-    last_err = "Сервер тимчасово недоступний"
+    last_err = "503"
     for url, headers in attempts:
         try:
-            r = requests.get(url, headers=headers, timeout=45)
+            r = requests.get(url, headers=headers, timeout=25)
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
                 return r.content, None
-            last_err = f"HTTP {r.status_code}"
-            time.sleep(1.5)
+            last_err = f"Pollinations HTTP {r.status_code}"
         except Exception as e:
             last_err = str(e)
+
+    if hf_token:
+        try:
+            hf_host = "router." + "huggingface.co"
+            hf_url = f"https://{hf_host}/hf-inference/models/black-forest-labs/FLUX.1-schnell"
+            hf_headers = {"Authorization": f"Bearer {hf_token}"}
+            r_hf = requests.post(hf_url, headers=hf_headers, json={"inputs": en_prompt}, timeout=40)
+            if r_hf.status_code == 200 and r_hf.headers.get("content-type", "").startswith("image/"):
+                return r_hf.content, None
+            last_err = f"HF HTTP {r_hf.status_code}"
+        except Exception as e:
+            last_err = f"HF помилка: {e}"
             
-    return None, f"Усі сервери генерації зараз перевантажені ({last_err}). Спробуйте через хвилину."
+    return None, f"Усі сервери генерації зараз зайняті ({last_err}). Спробуйте ще раз."
 
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
