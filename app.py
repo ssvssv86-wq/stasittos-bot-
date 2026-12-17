@@ -278,10 +278,12 @@ def fetch_pollinations_image(en_prompt):
     poll_key = st.secrets.get("POLLINATIONS_API_KEY", "").strip()
     
     if poll_key:
-        url = f"https://pollinations.ai{encoded}?model=flux&width=1024&height=1024&seed={seed}&nologo=true"
+        host = "gen." + "pollinations.ai"
+        url = f"https://{host}/image/{encoded}?model=flux&width=1024&height=1024&seed={seed}&nologo=true"
         headers = {"Authorization": f"Bearer {poll_key}"}
     else:
-        url = f"https://pollinations.ai{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
+        host = "image." + "pollinations.ai"
+        url = f"https://{host}/prompt/{encoded}?width=1024&height=1024&seed={seed}&nologo=true"
         headers = {}
         
     try:
