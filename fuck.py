@@ -83,8 +83,8 @@ st.markdown(
         animation: twinkleFast 3.2s infinite ease-in-out;
     }
     header[data-testid="stHeader"] {
-    BASE_URL = "https://googleapis.com"
-
+        background: rgba(6, 9, 19, 0.4) !important;
+    }
     section[data-testid="stSidebar"] {
         background-color: rgba(10, 17, 34, 0.88) !important;
     }
@@ -93,7 +93,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-BASE_HOST = "https://googleapis.com"
+BASE_HOST = "generativelanguage" + ".googleapis.com"
 BASE_URL = f"https://{BASE_HOST}/v1beta/models"
 
 class BotResponse(BaseModel):
