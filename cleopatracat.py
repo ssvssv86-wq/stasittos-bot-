@@ -87,16 +87,20 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 def ask_gemini(prompt_text, key):
-    url = f"{BASE_URL}/gemini-2.5-flash:generateContent?key={key}"
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
         "generationConfig": {"temperature": 0.85, "maxOutputTokens": 250}
     }
-    r = requests.post(url, json=payload, timeout=20)
-    if r.status_code == 200:
-        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-    return f"Помилка Gemini ({r.status_code}): {r.text}"
+    last_error = ""
+    for model_name in models_to_try:
+        url = f"{BASE_URL}/{model_name}:generateContent?key={key}"
+        r = requests.post(url, json=payload, timeout=20)
+        if r.status_code == 200:
+            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        last_error = f"Помилка Gemini ({r.status_code}): {r.text}"
+    return last_error
 
 async def _fallback_tts(text):
     communicate = edge_tts.Communicate(text, "uk-UA-OstapNeural", rate="-5%", pitch="-5Hz")
