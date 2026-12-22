@@ -25,7 +25,11 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-BASE_URL = "https://googleapis.com"
+GEMINI_HOST = "generativelanguage" + ".googleapis.com"
+BASE_URL = f"https://{GEMINI_HOST}/v1beta/models"
+
+DID_HOST = "api." + "d-id.com"
+DID_BASE = f"https://{DID_HOST}"
 
 SYSTEM_PROMPT = """
 Ти — спокійний, мудрий і на перший погляд надзвичайно доброзичливий порадник у стилі «Мудрості від Клеопатри».
@@ -105,7 +109,7 @@ async def _fallback_tts(text):
 def create_animated_video(text, avatar_bytes, d_id_token, el_voice_id):
     headers_auth = {"Authorization": f"Basic {d_id_token}"}
     up_res = requests.post(
-        "https://d-id.com",
+        f"{DID_BASE}/images",
         headers=headers_auth,
         files={"image": ("avatar.jpg", avatar_bytes, "image/jpeg")},
         timeout=20
@@ -126,14 +130,14 @@ def create_animated_video(text, avatar_bytes, d_id_token, el_voice_id):
         "Authorization": f"Basic {d_id_token}",
         "Content-Type": "application/json"
     }
-    talk_res = requests.post("https://d-id.com", json=payload, headers=headers_json, timeout=20)
+    talk_res = requests.post(f"{DID_BASE}/talks", json=payload, headers=headers_json, timeout=20)
     if talk_res.status_code not in (200, 201):
         return None, f"Помилка створення відео: {talk_res.text}"
 
     talk_id = talk_res.json().get("id")
     for _ in range(35):
         time.sleep(2)
-        chk = requests.get(f"https://d-id.com{talk_id}", headers=headers_json, timeout=15).json()
+        chk = requests.get(f"{DID_BASE}/talks/{talk_id}", headers=headers_json, timeout=15).json()
         if chk.get("status") == "done":
             return chk.get("result_url"), None
         if chk.get("status") == "error":
@@ -189,3 +193,4 @@ if user_input:
             "video_url": video_url,
             "audio_bytes": audio_bytes
         })
+
